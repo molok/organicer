@@ -172,6 +172,14 @@ export default () => {
       .catch((error) => Promise.reject(isNotFoundError(error) ? undefined : error));
   };
 
+  const getBinaryFileMetadata = (path) => {
+    if (isEmpty(path)) return Promise.reject('No path given');
+    return dbxPromise
+      .then((dbx) => dbx.filesGetMetadata({ path }))
+      .then((response) => (response.result['.tag'] === 'file' ? response.result.rev || null : null))
+      .catch((error) => Promise.reject(isNotFoundError(error) ? undefined : error));
+  };
+
   const deleteFile = (path) =>
     new Promise((resolve, reject) =>
       dbxPromise.then((dbx) => {
@@ -232,6 +240,7 @@ export default () => {
     getFileContentsAndMetadata,
     getFileContents,
     getFileContentsAsBlob,
+    getBinaryFileMetadata,
     deleteFile,
   };
 };

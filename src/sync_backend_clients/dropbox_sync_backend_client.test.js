@@ -49,3 +49,24 @@ test('uploads image attachments without overwriting and returns the resolved pat
     autorename: true,
   });
 });
+
+test('reads a file revision from Dropbox metadata without downloading the file', async () => {
+  const filesGetMetadata = jest.fn().mockResolvedValue({
+    result: { '.tag': 'file', rev: 'rev-123', content_hash: 'sha256-abc' },
+  });
+  const filesDownload = jest.fn();
+  Dropbox.mockImplementation(() => ({
+    auth: {
+      setCodeVerifier: jest.fn(),
+      setRefreshToken: jest.fn(),
+    },
+    filesGetMetadata,
+    filesDownload,
+  }));
+
+  const client = createDropboxSyncBackendClient();
+
+  await expect(client.getBinaryFileMetadata('/images/example.png')).resolves.toBe('rev-123');
+  expect(filesGetMetadata).toHaveBeenCalledWith({ path: '/images/example.png' });
+  expect(filesDownload).not.toHaveBeenCalled();
+});

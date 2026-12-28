@@ -1,20 +1,29 @@
 import { deleteBinaryCacheRecord, getBinaryCacheRecord, putBinaryCacheRecord } from './file_store';
 
-export const BINARY_FILE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
 const inFlightRequests = new Map();
 const cacheKeyGenerations = new Map();
 let cacheGeneration = 0;
 
-const canUseStaleCache = (error) => {
+const getErrorStatus = (error) =>
+  error && (error.status || (error.response && error.response.status));
+
+const isNetworkUnavailable = (error) => {
   if (!error) {
     return false;
   }
-  const status = error && (error.status || (error.response && error.response.status));
-  return ![401, 403, 404].includes(status);
+  if (getErrorStatus(error)) {
+    return false;
+  }
+  return (
+    error instanceof TypeError ||
+    error.message === 'Network Error' ||
+    ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code)
+  );
 };
 
-export const getCachedBinaryFile = async (cacheKey, fetchFile, now = Date.now()) => {
+const shouldInvalidateCache = (error) => !error || [401, 403, 404].includes(getErrorStatus(error));
+
+export const getCachedBinaryFile = async (cacheKey, { fetchFile, fetchMetadata }) => {
   let cachedRecord;
   try {
     cachedRecord = await getBinaryCacheRecord(cacheKey);
@@ -23,27 +32,24 @@ export const getCachedBinaryFile = async (cacheKey, fetchFile, now = Date.now())
   }
 
   const cachedBlob = cachedRecord && cachedRecord.blob;
-  if (
-    cachedBlob &&
-    Number.isFinite(cachedRecord.cachedAt) &&
-    now - cachedRecord.cachedAt < BINARY_FILE_CACHE_TTL_MS
-  ) {
-    return cachedBlob;
-  }
-
   let request = inFlightRequests.get(cacheKey);
   if (!request) {
     const requestCacheGeneration = cacheGeneration;
     const requestKeyGeneration = cacheKeyGenerations.get(cacheKey) || 0;
     request = Promise.resolve()
-      .then(fetchFile)
-      .then(async (blob) => {
+      .then(async () => {
+        const validator = fetchMetadata ? await fetchMetadata() : null;
+        if (cachedBlob && validator && validator === cachedRecord.validator) {
+          return cachedBlob;
+        }
+
+        const blob = await fetchFile();
         if (
           requestCacheGeneration === cacheGeneration &&
           requestKeyGeneration === (cacheKeyGenerations.get(cacheKey) || 0)
         ) {
           try {
-            await putBinaryCacheRecord({ cacheKey, blob, cachedAt: Date.now() });
+            await putBinaryCacheRecord({ cacheKey, blob, validator });
           } catch (error) {
             console.warn('Could not save the binary file to IndexedDB', error);
           }
@@ -62,10 +68,12 @@ export const getCachedBinaryFile = async (cacheKey, fetchFile, now = Date.now())
     return await request;
   } catch (error) {
     if (cachedBlob) {
-      if (canUseStaleCache(error)) {
+      if (isNetworkUnavailable(error)) {
         return cachedBlob;
       }
-      await invalidateCachedBinaryFile(cacheKey);
+      if (shouldInvalidateCache(error)) {
+        await invalidateCachedBinaryFile(cacheKey);
+      }
     }
     throw error;
   }

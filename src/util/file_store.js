@@ -9,7 +9,7 @@
 // flag marking them as unsynced is lost.
 //
 // Binary files are cached separately:
-//   { cacheKey, blob, cachedAt, lastAccessedAt }
+//   { cacheKey, blob, validator, cachedAt, lastAccessedAt }
 //
 // The last known listing of every visited folder, for browsing offline:
 //   { path, listing, savedAt }

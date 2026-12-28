@@ -218,6 +218,28 @@ describe('GitLab image attachments', () => {
       },
     ]);
   });
+
+  test('reads the file blob ID with HEAD without downloading its contents', async () => {
+    const headers = {
+      get: jest.fn((name) => (name === 'x-gitlab-blob-id' ? 'blob-id-123' : null)),
+    };
+    globalThis.fetch
+      .mockResolvedValueOnce(response(200, { default_branch: 'main' }))
+      .mockResolvedValueOnce({ ok: true, status: 200, headers });
+
+    const client = createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+    await expect(client.getBinaryFileMetadata('/images/example.svg')).resolves.toBe('blob-id-123');
+    expect(globalThis.fetch).toHaveBeenNthCalledWith(
+      2,
+      'https://gitlab.com/api/v4/projects/test-project/repository/files/images%2Fexample.svg?ref=main',
+      { method: 'HEAD' }
+    );
+  });
 });
 
 describe('createGitlabOAuth', () => {

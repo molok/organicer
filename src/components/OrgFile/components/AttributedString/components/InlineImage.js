@@ -70,7 +70,12 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
       filePath,
     ]);
 
-    getCachedBinaryFile(cacheKey, () => client.getFileContentsAsBlob(filePath))
+    getCachedBinaryFile(cacheKey, {
+      fetchFile: () => client.getFileContentsAsBlob(filePath),
+      fetchMetadata: client.getBinaryFileMetadata
+        ? () => client.getBinaryFileMetadata(filePath)
+        : undefined,
+    })
       .then((contents) => {
         objectUrl = URL.createObjectURL(
           new Blob([contents], {

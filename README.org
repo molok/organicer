@@ -335,12 +335,12 @@ visited in the file browser: its =path=, the =listing= (name, path and
 type of each entry), and =savedAt=.
 
 The object store =binaryCache= holds binary files requested from the sync
-back-end, currently linked images. Fresh entries are reused for 24 hours;
-after that, organice refreshes them the next time they are opened. If a
-refresh fails because the network is unavailable, a cached copy is still
-shown. When a cache write runs out of browser storage, organice evicts
-the least recently used binary entries first. Signing out deletes all
-three object stores.
+back-end, currently linked images. When the back-end provides a reliable
+revision, organice checks it without downloading the binary and reuses an
+unchanged cached copy. Other back-ends refresh the image whenever it is
+opened online. If the back-end cannot be reached, a cached copy is used.
+When storage is low, organice evicts the least recently used binary
+entries first. Signing out deletes all three object stores.
 
 *localStorage* holds small data that organice needs right at startup:
 

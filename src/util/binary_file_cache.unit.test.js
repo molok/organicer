@@ -2,11 +2,7 @@
 
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import {
-  BINARY_FILE_CACHE_TTL_MS,
-  clearInFlightBinaryFileRequests,
-  getCachedBinaryFile,
-} from './binary_file_cache';
+import { clearInFlightBinaryFileRequests, getCachedBinaryFile } from './binary_file_cache';
 import * as fileStore from './file_store';
 
 const cloneForFakeIndexedDb = (value) => {
@@ -46,31 +42,15 @@ afterEach(() => {
 });
 
 describe('binary file cache', () => {
-  test('caches a fetched Blob and reuses it while fresh', async () => {
-    const blob = new Blob(['image bytes'], { type: 'image/png' });
-    const fetchFile = jest.fn().mockResolvedValue(blob);
-
-    const first = await getCachedBinaryFile('GitLab:project:/image.png', fetchFile);
-    const cached = await getCachedBinaryFile(
-      'GitLab:project:/image.png',
-      jest.fn().mockRejectedValue(new Error('should not fetch'))
-    );
-
-    expect(first).toBe(blob);
-    expect(await readBlobAsText(cached)).toBe('image bytes');
-    expect(fetchFile).toHaveBeenCalledTimes(1);
-  });
-
-  test('refreshes an expired entry', async () => {
+  test('refreshes cached files on every online open when the backend has no revision metadata', async () => {
     const cacheKey = 'GitLab:project:/image.png';
     await fileStore.putBinaryCacheRecord({
       cacheKey,
       blob: new Blob(['old bytes']),
-      cachedAt: Date.now() - BINARY_FILE_CACHE_TTL_MS - 1,
     });
     const fetchFile = jest.fn().mockResolvedValue(new Blob(['new bytes']));
 
-    const result = await getCachedBinaryFile(cacheKey, fetchFile);
+    const result = await getCachedBinaryFile(cacheKey, { fetchFile });
 
     expect(await readBlobAsText(result)).toBe('new bytes');
     expect(fetchFile).toHaveBeenCalledTimes(1);
@@ -79,35 +59,108 @@ describe('binary file cache', () => {
     );
   });
 
-  test('serves an expired cached file when refresh fails offline', async () => {
+  test('uses a cached Blob without downloading when the revision is unchanged', async () => {
+    const cacheKey = 'GitLab:project:/image.png';
+    const cachedBlob = new Blob(['cached bytes']);
+    const fetchFile = jest.fn();
+    await fileStore.putBinaryCacheRecord({
+      cacheKey,
+      blob: cachedBlob,
+      validator: 'blob-revision-1',
+    });
+
+    const result = await getCachedBinaryFile(cacheKey, {
+      fetchFile,
+      fetchMetadata: jest.fn().mockResolvedValue('blob-revision-1'),
+    });
+
+    expect(await readBlobAsText(result)).toBe('cached bytes');
+    expect(fetchFile).not.toHaveBeenCalled();
+  });
+
+  test('downloads and stores a new Blob when the revision changes', async () => {
+    const cacheKey = 'GitLab:project:/image.png';
+    await fileStore.putBinaryCacheRecord({
+      cacheKey,
+      blob: new Blob(['old bytes']),
+      validator: 'blob-revision-1',
+    });
+    const fetchFile = jest.fn().mockResolvedValue(new Blob(['new bytes']));
+
+    const result = await getCachedBinaryFile(cacheKey, {
+      fetchFile,
+      fetchMetadata: jest.fn().mockResolvedValue('blob-revision-2'),
+    });
+
+    expect(await readBlobAsText(result)).toBe('new bytes');
+    expect(fetchFile).toHaveBeenCalledTimes(1);
+    const cachedRecord = await fileStore.getBinaryCacheRecord(cacheKey);
+    expect(await readBlobAsText(cachedRecord.blob)).toBe('new bytes');
+    expect(cachedRecord.validator).toBe('blob-revision-2');
+  });
+
+  test('serves a cached file when an online refresh fails because of network loss', async () => {
     const cacheKey = 'GitLab:project:/image.png';
     await fileStore.putBinaryCacheRecord({
       cacheKey,
       blob: new Blob(['cached bytes']),
-      cachedAt: Date.now() - BINARY_FILE_CACHE_TTL_MS - 1,
     });
 
-    const result = await getCachedBinaryFile(
-      cacheKey,
-      jest.fn().mockRejectedValue(new TypeError('Failed to fetch'))
-    );
+    const result = await getCachedBinaryFile(cacheKey, {
+      fetchFile: jest.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+    });
 
     expect(await readBlobAsText(result)).toBe('cached bytes');
   });
 
-  test('does not serve a cached file when the backend says it is missing', async () => {
+  test('uses a cached file when its metadata cannot be checked offline', async () => {
     const cacheKey = 'GitLab:project:/image.png';
+    const fetchFile = jest.fn();
     await fileStore.putBinaryCacheRecord({
       cacheKey,
       blob: new Blob(['cached bytes']),
-      cachedAt: Date.now() - BINARY_FILE_CACHE_TTL_MS - 1,
+      validator: 'blob-revision-1',
     });
-    const notFound = Object.assign(new Error('Not found'), { status: 404 });
 
-    await expect(getCachedBinaryFile(cacheKey, jest.fn().mockRejectedValue(notFound))).rejects.toBe(
-      notFound
-    );
-    expect(await fileStore.getBinaryCacheRecord(cacheKey)).toBeUndefined();
+    const result = await getCachedBinaryFile(cacheKey, {
+      fetchFile,
+      fetchMetadata: jest.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+    });
+
+    expect(await readBlobAsText(result)).toBe('cached bytes');
+    expect(fetchFile).not.toHaveBeenCalled();
+  });
+
+  test.each([401, 403, 404])(
+    'does not use stale cache when the backend returns %i',
+    async (status) => {
+      const cacheKey = 'GitLab:project:/image.png';
+      await fileStore.putBinaryCacheRecord({
+        cacheKey,
+        blob: new Blob(['cached bytes']),
+      });
+      const responseError = Object.assign(new Error('Backend rejected the request'), { status });
+
+      await expect(
+        getCachedBinaryFile(cacheKey, { fetchFile: jest.fn().mockRejectedValue(responseError) })
+      ).rejects.toBe(responseError);
+      expect(await fileStore.getBinaryCacheRecord(cacheKey)).toBeUndefined();
+    }
+  );
+
+  test('does not use stale cache for a server error but keeps it for a later offline open', async () => {
+    const cacheKey = 'GitLab:project:/image.png';
+    const cachedBlob = new Blob(['cached bytes']);
+    const serverError = Object.assign(new Error('Server error'), { status: 503 });
+    await fileStore.putBinaryCacheRecord({ cacheKey, blob: cachedBlob });
+
+    await expect(
+      getCachedBinaryFile(cacheKey, {
+        fetchFile: jest.fn().mockRejectedValue(serverError),
+      })
+    ).rejects.toBe(serverError);
+    const cachedRecord = await fileStore.getBinaryCacheRecord(cacheKey);
+    expect(await readBlobAsText(cachedRecord.blob)).toBe('cached bytes');
   });
 
   test('does not cache a request that completes after sign-out', async () => {
@@ -117,14 +170,13 @@ describe('binary file cache', () => {
     const fetchStarted = new Promise((resolve) => {
       signalFetchStarted = resolve;
     });
-    const request = getCachedBinaryFile(
-      cacheKey,
-      () =>
+    const request = getCachedBinaryFile(cacheKey, {
+      fetchFile: () =>
         new Promise((resolve) => {
           completeFetch = resolve;
           signalFetchStarted();
-        })
-    );
+        }),
+    });
     await fetchStarted;
 
     clearInFlightBinaryFileRequests();

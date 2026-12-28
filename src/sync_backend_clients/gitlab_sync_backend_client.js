@@ -365,6 +365,33 @@ export default (oauthClient) => {
   const getFileContents = async (path) => (await getRawFile(path)).contents;
   const getFileContentsAsBlob = async (path) => (await getRawFileResponse(path)).blob();
 
+  const getBinaryFileMetadata = async (path) => {
+    const params = new URLSearchParams({
+      ref: await getDefaultBranch(),
+    });
+    const encodedPath = encodeURIComponent(path.replace(/^\//, ''));
+    const response = await decoratedFetch(
+      `${getProjectApi()}/repository/files/${encodedPath}?${params}`,
+      { method: 'HEAD' }
+    );
+    if (response.status === 405 || response.status === 501) {
+      return null;
+    }
+    if (!response.ok) {
+      const error = new Error(
+        `Unexpected response from file metadata API. Status code: ${response.status}`
+      );
+      error.status = response.status;
+      throw error;
+    }
+    return (
+      response.headers.get('x-gitlab-blob-id') ||
+      response.headers.get('x-gitlab-content-sha256') ||
+      response.headers.get('x-gitlab-last-commit-id') ||
+      null
+    );
+  };
+
   const doCommit = async (action) => {
     const capitalizedAction = action.action.charAt(0).toUpperCase() + action.action.slice(1);
     // Two newlines because Git commits should have an empty line
@@ -455,6 +482,7 @@ export default (oauthClient) => {
     getFileContentsAndMetadata,
     getFileContents,
     getFileContentsAsBlob,
+    getBinaryFileMetadata,
     deleteFile,
   };
 };

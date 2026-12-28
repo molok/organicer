@@ -148,7 +148,20 @@ test.describe('WebDAV Mock Tests', () => {
     }
     await expect(reloadedImage).toBeVisible();
     await expect.poll(() => reloadedImage.evaluate((element) => element.naturalWidth)).toBe(24);
-    expect(imageRequests).toBe(1);
+    await expect.poll(() => imageRequests).toBe(2);
+
+    await page.route('**/webdav/notes/images/example.svg', (route) => route.abort('failed'));
+    await page.getByRole('link', { name: 'File browser' }).click();
+    await expect(page.locator('.file-browser-container')).toBeVisible();
+    await page.click('text=image.org');
+    await expect(page.locator('.org-file-container')).toBeVisible();
+    const offlineImage = page.getByRole('img', { name: 'WebDAV image' });
+    if (!(await offlineImage.isVisible())) {
+      await page.locator('.header').filter({ hasText: 'Image' }).first().click();
+    }
+    await expect(offlineImage).toBeVisible();
+    await expect.poll(() => offlineImage.evaluate((element) => element.naturalWidth)).toBe(24);
+    expect(imageRequests).toBe(3);
 
     const untitledImageResizeHandle = page.getByRole('button', {
       name: /^Resize image: \[file:images\/example\.svg\];/,
