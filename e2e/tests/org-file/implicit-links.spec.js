@@ -32,6 +32,38 @@ const dragWithTouch = async (page, start, end) => {
   }
 };
 
+const pinchWithTouch = async (page, center, startHalfDistance, endHalfDistance) => {
+  const session = await page.context().newCDPSession(page);
+  const touchPointsAt = (halfDistance) => [
+    { id: 1, x: center.x - halfDistance, y: center.y },
+    { id: 2, x: center.x + halfDistance, y: center.y },
+  ];
+
+  try {
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: touchPointsAt(startHalfDistance),
+    });
+
+    for (let step = 1; step <= 4; step += 1) {
+      const progress = step / 4;
+      const halfDistance = startHalfDistance + (endHalfDistance - startHalfDistance) * progress;
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: touchPointsAt(halfDistance),
+      });
+      await page.waitForTimeout(16);
+    }
+
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  } finally {
+    await session.detach();
+  }
+};
+
 // sample.org, "Automatic/Implicit links": web links, e-mail addresses and
 // phone numbers become links although Emacs Org mode would not link them.
 test.describe('Implicit links', () => {
@@ -121,6 +153,58 @@ test.describe('Implicit links', () => {
 });
 
 test.describe('Touch inline image resize', () => {
+  test('resizes an inline image with a two-finger pinch', async ({
+    browser,
+    browserName,
+    baseURL,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Touch gesture simulation uses Chromium CDP.');
+
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`${baseURL}/sample`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.App.app--modern');
+      await page.locator('.title-line-text', { hasText: 'Automatic/Implicit links' }).click();
+
+      const image = page.getByRole('img', { name: 'A sample inline image' });
+      await expect(image).toBeVisible();
+      await image.scrollIntoViewIfNeeded();
+      await image.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      const initialWidth = await image.evaluate((element) => element.getBoundingClientRect().width);
+      const initialBounds = await image.boundingBox();
+      const initialCenter = {
+        x: initialBounds.x + initialBounds.width / 2,
+        y: initialBounds.y + initialBounds.height / 2,
+      };
+      await pinchWithTouch(page, initialCenter, 32, 16);
+
+      await expect
+        .poll(() => image.evaluate((element) => element.getBoundingClientRect().width))
+        .toBeLessThan(initialWidth - 30);
+
+      const reducedBounds = await image.boundingBox();
+      const reducedCenter = {
+        x: reducedBounds.x + reducedBounds.width / 2,
+        y: reducedBounds.y + reducedBounds.height / 2,
+      };
+      const reducedWidth = reducedBounds.width;
+      await pinchWithTouch(page, reducedCenter, 16, 32);
+
+      await expect
+        .poll(() => image.evaluate((element) => element.getBoundingClientRect().width))
+        .toBeGreaterThan(reducedWidth + 30);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('resizes an inline image by dragging its corner grip', async ({
     browser,
     browserName,

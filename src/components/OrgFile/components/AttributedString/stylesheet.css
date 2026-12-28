@@ -59,6 +59,10 @@
   vertical-align: middle;
 }
 
+.attributed-string__image-toggle--image {
+  touch-action: pan-x pan-y;
+}
+
 .attributed-string__image-wrapper--resized .attributed-string__image-toggle,
 .attributed-string__image-wrapper--resized .attributed-string__image {
   display: block;

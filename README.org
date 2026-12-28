@@ -423,10 +423,11 @@ displayed inline as well. The sample file includes an example under
 "Automatic/Implicit links".
 Images read from the sync backend are cached on the device for reuse and
 offline viewing; see [[#browser_storage][Data stored in your browser]] for
-cache expiry and storage details.
+cache behavior and storage details.
 Tap an image or its link text to switch between them. Drag the grip in
 the image's lower-right corner to resize it in place; the surrounding
-text reflows and the image remains inline. The grip appears on hover or
+text reflows and the image remains inline. On touch screens, pinch in or
+out directly on the image to resize it. The grip appears on hover or
 keyboard focus on desktop and stays visible on touch screens. Resizing
 and toggling only affect the current view and do not modify the Org file.
 

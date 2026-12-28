@@ -29,6 +29,9 @@ const mimeTypeForPath = (path) => {
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
 
+const distanceBetweenTouches = (touches) =>
+  Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+
 const InlineImage = ({ alt, filePath, src, toggleText }) => {
   const client = useSelector(selectSyncBackendClient);
   const [imageSrc, setImageSrc] = useState(src || null);
@@ -39,7 +42,9 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
   const [baseHeight, setBaseHeight] = useState(null);
   const imageRef = useRef(null);
   const resizeRef = useRef(null);
+  const pinchRef = useRef(null);
   const draggedRef = useRef(false);
+  const suppressImageClickUntilRef = useRef(0);
 
   useEffect(() => {
     let isCurrent = true;
@@ -113,9 +118,11 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
 
   useEffect(
     () => () => {
-      if (resizeRef.current?.preventTouchScroll) {
-        document.removeEventListener('touchmove', resizeRef.current.preventTouchScroll, true);
-      }
+      [resizeRef.current, pinchRef.current].forEach((gesture) => {
+        if (gesture?.preventTouchScroll) {
+          document.removeEventListener('touchmove', gesture.preventTouchScroll, true);
+        }
+      });
     },
     []
   );
@@ -127,6 +134,9 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
 
   const toggleImage = (event) => {
     stopEventPropagation(event);
+    if (Date.now() < suppressImageClickUntilRef.current) {
+      return;
+    }
     setShowingImage((isShowingImage) => !isShowingImage);
   };
 
@@ -148,6 +158,85 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
     const clampedWidth = Math.max(minWidth, Math.min(maxWidth, width));
     setBaseWidth((currentWidth) => currentWidth || referenceWidth);
     setScale(clampedWidth / referenceWidth);
+  };
+
+  const startPinch = (event) => {
+    if (event.touches.length !== 2) {
+      return;
+    }
+
+    const image = imageRef.current;
+    if (!image) {
+      return;
+    }
+
+    const bounds = image.getBoundingClientRect();
+    const measuredWidth = baseWidth || bounds.width || image.naturalWidth;
+    const measuredHeight = baseHeight || bounds.height || image.naturalHeight;
+    const startDistance = distanceBetweenTouches(event.touches);
+    if (!measuredWidth || !measuredHeight || !startDistance) {
+      return;
+    }
+
+    setBaseWidth((currentWidth) => currentWidth || measuredWidth);
+    setBaseHeight((currentHeight) => currentHeight || measuredHeight);
+    pinchRef.current = {
+      startDistance,
+      startWidth: bounds.width || measuredWidth * scale,
+      baseWidth: measuredWidth,
+      baseHeight: measuredHeight,
+      moved: false,
+      preventTouchScroll: (touchEvent) => {
+        if (touchEvent.cancelable) {
+          touchEvent.preventDefault();
+        }
+      },
+    };
+    document.addEventListener('touchmove', pinchRef.current.preventTouchScroll, {
+      capture: true,
+      passive: false,
+    });
+    stopEventPropagation(event);
+  };
+
+  const updatePinch = (event) => {
+    const pinch = pinchRef.current;
+    if (!pinch || event.touches.length !== 2) {
+      return;
+    }
+
+    stopEventPropagation(event);
+    const distance = distanceBetweenTouches(event.touches);
+    if (!pinch.moved && Math.abs(distance - pinch.startDistance) < 3) {
+      return;
+    }
+
+    pinch.moved = true;
+    scaleFromWidth(
+      pinch.startWidth * (distance / pinch.startDistance),
+      pinch.baseWidth,
+      pinch.baseHeight
+    );
+  };
+
+  const finishPinch = () => {
+    const pinch = pinchRef.current;
+    if (!pinch) {
+      return;
+    }
+
+    document.removeEventListener('touchmove', pinch.preventTouchScroll, true);
+    suppressImageClickUntilRef.current = Date.now() + 500;
+    pinchRef.current = null;
+  };
+
+  const endPinch = (event) => {
+    if (!pinchRef.current) {
+      return;
+    }
+
+    event.stopPropagation();
+    finishPinch();
   };
 
   const startResize = (event) => {
@@ -348,11 +437,15 @@ const InlineImage = ({ alt, filePath, src, toggleText }) => {
     >
       <button
         type="button"
-        className="attributed-string__image-toggle"
+        className="attributed-string__image-toggle attributed-string__image-toggle--image"
         aria-label={`Show link text: ${toggleText}`}
         aria-pressed="true"
         title="Show link text"
         onClick={toggleImage}
+        onTouchStart={startPinch}
+        onTouchMove={updatePinch}
+        onTouchEnd={endPinch}
+        onTouchCancel={endPinch}
       >
         <img
           ref={imageRef}
