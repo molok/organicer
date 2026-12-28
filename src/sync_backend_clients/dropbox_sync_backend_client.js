@@ -142,6 +142,7 @@ export default () => {
               resolve({
                 contents: reader.result,
                 lastModifiedAt: response.result.server_modified,
+                remoteValidator: response.result.rev || null,
               })
             );
             reader.readAsText(response.result.fileBlob);
@@ -172,13 +173,23 @@ export default () => {
       .catch((error) => Promise.reject(isNotFoundError(error) ? undefined : error));
   };
 
-  const getBinaryFileMetadata = (path) => {
+  const getFileMetadata = (path) => {
     if (isEmpty(path)) return Promise.reject('No path given');
     return dbxPromise
       .then((dbx) => dbx.filesGetMetadata({ path }))
-      .then((response) => (response.result['.tag'] === 'file' ? response.result.rev || null : null))
+      .then((response) =>
+        response.result['.tag'] === 'file'
+          ? {
+              validator: response.result.rev || null,
+              lastModifiedAt: response.result.server_modified,
+            }
+          : null
+      )
       .catch((error) => Promise.reject(isNotFoundError(error) ? undefined : error));
   };
+
+  const getBinaryFileMetadata = (path) =>
+    getFileMetadata(path).then((metadata) => (metadata ? metadata.validator : null));
 
   const deleteFile = (path) =>
     new Promise((resolve, reject) =>
@@ -238,6 +249,7 @@ export default () => {
     createFile,
     createAttachmentFile,
     getFileContentsAndMetadata,
+    getFileMetadata,
     getFileContents,
     getFileContentsAsBlob,
     getBinaryFileMetadata,

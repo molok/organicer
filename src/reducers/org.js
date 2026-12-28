@@ -64,7 +64,7 @@ import { formatTextWrap } from '../util/misc';
 import { applyFileSettingsFromConfig } from '../util/settings_persister';
 
 export const parseFile = (state, action) => {
-  const { path, contents } = action;
+  const { path, contents, remoteValidator } = action;
 
   const parsedFile = parseOrg(contents);
 
@@ -73,7 +73,8 @@ export const parseFile = (state, action) => {
     .setIn(['files', path, 'todoKeywordSets'], parsedFile.get('todoKeywordSets'))
     .setIn(['files', path, 'fileConfigLines'], parsedFile.get('fileConfigLines'))
     .setIn(['files', path, 'linesBeforeHeadings'], parsedFile.get('linesBeforeHeadings'))
-    .setIn(['files', path, 'activeClocks'], parsedFile.get('activeClocks'));
+    .setIn(['files', path, 'activeClocks'], parsedFile.get('activeClocks'))
+    .setIn(['files', path, 'remoteValidator'], fromJS(remoteValidator || null));
 };
 
 const clearSearch = (state) => state.setIn(['search', 'filteredHeaders'], null);
@@ -1395,6 +1396,8 @@ const moveListSubtreeRight = (state) => {
 };
 
 const setLastSyncAt = (state, action) => state.set('lastSyncAt', action.lastSyncAt);
+const setRemoteValidator = (state, action) =>
+  state.set('remoteValidator', fromJS(action.remoteValidator || null));
 
 const setHeaderTags = (state, action) => {
   const headers = state.get('headers');
@@ -1992,6 +1995,8 @@ const reducer = (state, action) => {
       return action.path
         ? reduceInFile(state, action, action.path)(setLastSyncAt)
         : inFile(setLastSyncAt);
+    case 'SET_REMOTE_VALIDATOR':
+      return reduceInFile(state, action, action.path)(setRemoteValidator);
     case 'SET_HEADER_TAGS':
       return inFile(setHeaderTags);
     case 'REORDER_TAGS':

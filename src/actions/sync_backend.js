@@ -18,6 +18,7 @@ import {
   putListingRecord,
 } from '../util/file_store';
 import { clearInFlightBinaryFileRequests } from '../util/binary_file_cache';
+import { remoteValidatorRecord } from '../util/remote_file_validator';
 import { createGitlabOAuth } from '../sync_backend_clients/gitlab_sync_backend_client';
 import { cancelAllNotifications } from '../lib/native_notifications';
 
@@ -206,7 +207,11 @@ export const downloadFile = (path) => {
       // The file may have been loaded with unsynced edits, by this call
       // or by another one (e.g. `OrgFile` and `Entry` both download the
       // opened file if it is also loaded on startup).
-      if (restored || hasUnsyncedEdits(getState(), path)) {
+      if (
+        restored ||
+        hasUnsyncedEdits(getState(), path) ||
+        getState().org.present.hasIn(['files', path, 'headers'])
+      ) {
         dispatch(hideLoadingMessage());
         dispatch(sync({ path }));
       } else {
@@ -220,10 +225,10 @@ const hasUnsyncedEdits = (state, path) => !!state.org.present.getIn(['files', pa
 
 const fetchFile = (path) => {
   return (dispatch, getState) => {
-    getState()
-      .syncBackend.get('client')
-      .getFileContents(path)
-      .then((fileContents) => {
+    const client = getState().syncBackend.get('client');
+    client
+      .getFileContentsAndMetadata(path)
+      .then(({ contents, remoteValidator }) => {
         dispatch(hideLoadingMessage());
         if (hasUnsyncedEdits(getState(), path)) {
           // Unsynced edits were loaded while downloading: sync them
@@ -231,8 +236,8 @@ const fetchFile = (path) => {
           dispatch(sync({ path }));
           return;
         }
-        dispatch(pushBackup(path, fileContents));
-        dispatch(parseFile(path, fileContents));
+        dispatch(pushBackup(path, contents));
+        dispatch(parseFile(path, contents, remoteValidatorRecord(client, remoteValidator)));
         dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
         dispatch(setDirty(false, path));
         dispatch(ActionCreators.clearHistory());

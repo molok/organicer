@@ -10,6 +10,8 @@ class WebDAVMockHelper {
   constructor(page) {
     this.page = page;
     this.mockFiles = new Map();
+    this.mockEtags = new Map();
+    this.etagCounter = 0;
     this.baseUrl = process.env.REACT_APP_WEBDAV_URL || 'https://example.com/webdav';
   }
 
@@ -97,7 +99,7 @@ class WebDAVMockHelper {
         status: 200,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
-          ETag: `"${Date.now()}"`,
+          ETag: this.mockEtags.get(path),
         },
         body: this.mockFiles.get(path),
       });
@@ -131,7 +133,7 @@ class WebDAVMockHelper {
       ? textContent
       : contentBuffer;
 
-    this.mockFiles.set(path, content);
+    this.setMockFile(path, content);
 
     await route.fulfill({
       status: 201, // Created
@@ -153,6 +155,7 @@ class WebDAVMockHelper {
 
     if (this.mockFiles.has(path)) {
       this.mockFiles.delete(path);
+      this.mockEtags.delete(path);
       await route.fulfill({
         status: 204, // No Content
       });
@@ -172,7 +175,13 @@ class WebDAVMockHelper {
   addMockFile(path, content) {
     // Ensure path starts with /
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    this.mockFiles.set(normalizedPath, content);
+    this.setMockFile(normalizedPath, content);
+  }
+
+  setMockFile(path, content) {
+    this.mockFiles.set(path, content);
+    this.etagCounter += 1;
+    this.mockEtags.set(path, `"mock-${this.etagCounter}"`);
   }
 
   /**
@@ -181,6 +190,8 @@ class WebDAVMockHelper {
    */
   clearMockFiles() {
     this.mockFiles.clear();
+    this.mockEtags.clear();
+    this.etagCounter = 0;
   }
 
   /**
@@ -273,7 +284,7 @@ class WebDAVMockHelper {
         <D:getcontentlength>${content.length}</D:getcontentlength>
         <D:getlastmodified>${new Date().toISOString()}</D:getlastmodified>
         <D:resourcetype/>
-        <D:getetag>${Date.now()}</D:getetag>
+        <D:getetag>${this.mockEtags.get(path)}</D:getetag>
       </D:prop>
       <D:status>HTTP/1.1 200 OK</D:status>
     </D:propstat>

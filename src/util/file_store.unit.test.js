@@ -6,8 +6,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import * as fileStore from './file_store';
 import {
   readCachedFiles,
+  loadCachedFiles,
   saveFileContents,
   persistIsDirty,
+  saveSyncedFile,
   saveEditedFileDebounced,
 } from './file_persister';
 import { parseFile as parseFileReducer } from '../reducers/org';
@@ -379,6 +381,25 @@ describe('reading local copies at startup', () => {
     expect(byPath['/fails.org']).toMatchObject({ contents: '* unsynced edits', isDirty: true });
   });
 
+  test('loads a persisted remote validator into the Org file state', async () => {
+    const state = readInitialState();
+    const remoteValidator = { namespace: 'GitLab:test-project', value: 'rev-123' };
+
+    loadCachedFiles(state, [
+      {
+        path: '/a.org',
+        contents: '* A\n',
+        isDirty: false,
+        lastSyncAt: '2026-01-01T00:00:00.000Z',
+        remoteValidator,
+      },
+    ]);
+
+    expect(state.org.present.getIn(['files', '/a.org', 'remoteValidator']).toJS()).toEqual(
+      remoteValidator
+    );
+  });
+
   test('prunes fold state of files that are neither configured nor cached', async () => {
     setLegacyFile('/cached.org', '* A');
     localStorage.setItem('fileSettings', JSON.stringify([{ path: '/configured.org' }]));
@@ -399,12 +420,19 @@ describe('reading local copies at startup', () => {
 describe('saving local copies', () => {
   test('a downloaded file replaces the local copy of a loaded file', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* old', isDirty: true });
+    const remoteValidator = { namespace: 'GitLab:test-project', value: 'rev-123' };
 
-    await saveFileContents(stateWith({ loadedPaths: ['/a.org'] }), '/a.org', '* remote');
+    await saveFileContents(
+      stateWith({ loadedPaths: ['/a.org'] }),
+      '/a.org',
+      '* remote',
+      remoteValidator
+    );
 
     expect(await fileStore.getFileRecord('/a.org')).toMatchObject({
       contents: '* remote',
       isDirty: false,
+      remoteValidator,
     });
   });
 
@@ -463,6 +491,23 @@ const loadedState = (path, contents, { isDirty, lastSyncAt }) => {
 };
 
 describe('saving edits', () => {
+  test('preserves the remote validator when a locally edited file is saved', async () => {
+    const path = '/a.org';
+    const remoteValidator = { namespace: 'GitLab:test-project', value: 'rev-123' };
+    const state = loadedState(path, '* A\n', {
+      isDirty: true,
+      lastSyncAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    state.org.present = state.org.present.setIn(
+      ['files', path, 'remoteValidator'],
+      fromJS(remoteValidator)
+    );
+
+    await saveSyncedFile(state, path);
+
+    expect(await fileStore.getFileRecord(path)).toMatchObject({ remoteValidator });
+  });
+
   test('a save scheduled before a push stores the state after the push', async () => {
     const path = '/a.org';
     let state = loadedState(path, '* A\n', {
@@ -519,6 +564,7 @@ describe('opening a file whose unsynced local copy was not loaded', () => {
       type: 'PARSE_FILE',
       path: '/a.org',
       contents: '* Unsynced edits\n',
+      remoteValidator: null,
     });
     expect(actions).toContainEqual({ type: 'SET_DIRTY', isDirty: true, path: '/a.org' });
     expect(await fileStore.getFileRecord('/a.org')).toMatchObject({
@@ -530,7 +576,9 @@ describe('opening a file whose unsynced local copy was not loaded', () => {
   test('downloads as usual when the local copy has no unsynced edits', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* Old\n', isDirty: false });
     const client = {
-      getFileContents: jest.fn(() => Promise.resolve('* Remote\n')),
+      getFileContentsAndMetadata: jest.fn(() =>
+        Promise.resolve({ contents: '* Remote\n', remoteValidator: 'rev-123' })
+      ),
       createFile: jest.fn(() => Promise.resolve()),
     };
     const { dispatch } = createStore(client);
@@ -538,7 +586,10 @@ describe('opening a file whose unsynced local copy was not loaded', () => {
     dispatch(downloadFile('/a.org'));
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    expect(client.getFileContents).toHaveBeenCalledWith('/a.org');
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/a.org');
+    expect(await fileStore.getFileRecord('/a.org')).toMatchObject({
+      remoteValidator: null,
+    });
   });
 });
 
@@ -596,18 +647,23 @@ describe('downloads with the real store', () => {
             finishDownload = resolve;
           })
       ),
-      getFileContentsAndMetadata: jest.fn(() => new Promise(() => {})),
+      getFileContentsAndMetadata: jest.fn(
+        () =>
+          new Promise((resolve) => {
+            finishDownload = resolve;
+          })
+      ),
       createFile: jest.fn(() => Promise.resolve()),
     };
     const store = createRealStore(client);
 
     store.dispatch(downloadFile('/a.org'));
     await wait(50);
-    expect(client.getFileContents).toHaveBeenCalled();
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalled();
     // Meanwhile, unsynced edits of the file are loaded.
     store.dispatch({ type: 'PARSE_FILE', path: '/a.org', contents: '* Unsynced edits\n' });
     store.dispatch({ type: 'SET_DIRTY', isDirty: true, path: '/a.org' });
-    finishDownload('* Remote\n');
+    finishDownload({ contents: '* Remote\n' });
     await wait(50);
 
     expect(titlesOf(store, '/a.org')).toEqual(['Unsynced edits']);

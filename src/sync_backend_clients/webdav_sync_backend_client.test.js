@@ -88,9 +88,72 @@ describe('WebDAV file reads', () => {
     expect(blob).toBeInstanceOf(Blob);
     expect(await readBlobBytes(blob)).toEqual(Array.from(bytes));
   });
+
+  test('checks a file ETag without downloading its contents', async () => {
+    const stat = jest.fn().mockResolvedValue({ etag: 'etag-123' });
+    const getFileContents = jest.fn();
+    createClient.mockReturnValue({ stat, getFileContents });
+
+    const client = createWebDAVSyncBackendClient('https://example.com/webdav', 'u', 'p');
+
+    await expect(client.getFileMetadata('/notes/a.org')).resolves.toEqual({
+      validator: 'etag-123',
+    });
+    expect(stat).toHaveBeenCalledWith('/notes/a.org');
+    expect(getFileContents).not.toHaveBeenCalled();
+  });
+
+  test('returns the ETag with downloaded Org contents', async () => {
+    const stat = jest.fn().mockResolvedValue({
+      etag: 'etag-456',
+      lastmod: '2026-10-09T10:00:00Z',
+    });
+    const getFileContents = jest.fn().mockResolvedValue('* A\n');
+    createClient.mockReturnValue({ stat, getFileContents });
+
+    const client = createWebDAVSyncBackendClient('https://example.com/webdav', 'u', 'p');
+
+    await expect(client.getFileContentsAndMetadata('/notes/a.org')).resolves.toMatchObject({
+      contents: '* A\n',
+      remoteValidator: 'etag-456',
+    });
+  });
+
+  test('does not trust a WebDAV timestamp without an ETag', async () => {
+    createClient.mockReturnValue({
+      stat: () => Promise.resolve({ lastmod: '2026-10-09T10:00:00Z' }),
+    });
+    const client = createWebDAVSyncBackendClient('https://example.com/webdav', 'u', 'p');
+
+    await expect(client.getFileMetadata('/notes/a.org')).resolves.toBeNull();
+  });
 });
 
 describe('WebDAV attachment uploads', () => {
+  test('waits for a file update to finish', async () => {
+    let finishUpload;
+    createClient.mockReturnValue({
+      putFileContents: jest.fn(
+        () =>
+          new Promise((resolve) => {
+            finishUpload = resolve;
+          })
+      ),
+    });
+
+    const client = createWebDAVSyncBackendClient('https://example.com/webdav', 'u', 'p');
+    let updateFinished = false;
+    const update = client.updateFile('/notes/a.org', '* A').then(() => {
+      updateFinished = true;
+    });
+
+    await Promise.resolve();
+    expect(updateFinished).toBe(false);
+    finishUpload();
+    await update;
+    expect(updateFinished).toBe(true);
+  });
+
   test('adds a suffix rather than overwriting an existing attachment', async () => {
     const putFileContents = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     createClient.mockReturnValue({ putFileContents });

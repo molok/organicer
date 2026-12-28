@@ -19,13 +19,18 @@ import { isAfter, addSeconds } from 'date-fns';
 import { parseISO } from 'date-fns';
 import { persistIsDirty, saveFileContents, saveSyncedFile } from '../util/file_persister';
 import { getFileRecord } from '../util/file_store';
+import {
+  plainRemoteValidator,
+  remoteValidatorMatches,
+  remoteValidatorRecord,
+} from '../util/remote_file_validator';
 import { localStorageAvailable, readOpennessState } from '../util/settings_persister';
 import { removeNativeCapture } from '../lib/native_captures';
 
-export const parseFile = (path, contents) => (dispatch, getState) => {
+export const parseFile = (path, contents, remoteValidator = null) => (dispatch, getState) => {
   // Asynchronous, never throws: a failed write of the local copy must
   // not fail the sync.
-  saveFileContents(getState(), path, contents);
+  saveFileContents(getState(), path, contents, remoteValidator);
   if (localStorageAvailable && !path.startsWith(STATIC_FILE_PREFIX)) {
     const opennessState = readOpennessState();
     if (!!opennessState) {
@@ -36,6 +41,7 @@ export const parseFile = (path, contents) => (dispatch, getState) => {
     type: 'PARSE_FILE',
     path,
     contents,
+    remoteValidator,
   });
   dispatch(applyOpennessState(path));
 };
@@ -44,6 +50,12 @@ export const setLastSyncAt = (lastSyncAt, path) => ({
   type: 'SET_LAST_SYNC_AT',
   path,
   lastSyncAt,
+});
+
+export const setRemoteValidator = (remoteValidator, path) => ({
+  type: 'SET_REMOTE_VALIDATOR',
+  path,
+  remoteValidator,
 });
 
 export const resetFileDisplay = () => {
@@ -157,16 +169,177 @@ const doSync = ({
   dispatch(setIsLoading(true, path));
   dispatch(clearOrgFileErrorMessage(path));
 
+  const announceNothingToSync = () => {
+    if (!shouldSuppressMessages) {
+      dispatch(setDisappearingLoadingMessage('Nothing to sync', 2000));
+    } else {
+      setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+    }
+    dispatch(setIsLoading(false, path));
+  };
+
+  const pushLocalFile = () => {
+    const contents = exportOrg({
+      headers: getState().org.present.getIn(['files', path, 'headers']),
+      linesBeforeHeadings: getState().org.present.getIn(['files', path, 'linesBeforeHeadings']),
+      dontIndent: getState().base.get('shouldNotIndentOnExport'),
+    });
+
+    return client
+      .updateFile(path, contents)
+      .then(async () => {
+        let updatedRemoteValidator = null;
+        if (typeof client.getFileMetadata === 'function') {
+          try {
+            const metadata = await client.getFileMetadata(path);
+            updatedRemoteValidator = remoteValidatorRecord(client, metadata && metadata.validator);
+          } catch (error) {
+            console.warn(`Could not refresh the remote revision for ${path}`, error);
+          }
+        }
+
+        if (!shouldSuppressMessages) {
+          dispatch(setDisappearingLoadingMessage(successMessage, 2000));
+        } else {
+          setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+        }
+        dispatch(setIsLoading(false, path));
+        dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
+        dispatch(setRemoteValidator(updatedRemoteValidator, path));
+
+        // Edits made while the push was in progress are not on the
+        // server yet: keep the file unsynced and push them next.
+        const editedDuringPush =
+          exportOrg({
+            headers: getState().org.present.getIn(['files', path, 'headers']),
+            linesBeforeHeadings: getState().org.present.getIn([
+              'files',
+              path,
+              'linesBeforeHeadings',
+            ]),
+            dontIndent: getState().base.get('shouldNotIndentOnExport'),
+          }) !== contents;
+        if (editedDuringPush) {
+          saveSyncedFile(getState(), path);
+          dispatch(sync({ path }));
+        } else {
+          dispatch(setDirty(false, path));
+          saveSyncedFile(getState(), path);
+        }
+      })
+      .catch((error) => {
+        const err = `There was an error pushing the file ${path}: ${error.toString()}`;
+        console.error(err);
+        dispatch(setDisappearingLoadingMessage(err, 5000));
+        dispatch(hideLoadingMessage());
+        dispatch(setIsLoading(false, path));
+        // Re-enqueue the file to be synchronized again.
+        dispatch(sync({ path }));
+      });
+  };
+
+  const getStoredRemoteValidator = async () => {
+    const file = getState().org.present.getIn(['files', path]);
+    if (file && file.has('remoteValidator')) {
+      return plainRemoteValidator(file.get('remoteValidator'));
+    }
+    try {
+      const record = await getFileRecord(path);
+      return record && record.remoteValidator;
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const pullRemoteFile = (file) => {
+    const validator =
+      file.remoteValidator || (file.checkedRemoteMetadata && file.checkedRemoteMetadata.validator);
+    dispatch(parseFile(path, file.contents, remoteValidatorRecord(client, validator)));
+    dispatch(setDirty(false, path));
+    dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
+    if (!shouldSuppressMessages) {
+      dispatch(setDisappearingLoadingMessage(`Latest version pulled: ${path}`, 2000));
+    } else {
+      setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+    }
+    dispatch(setIsLoading(false, path));
+  };
+
+  const showSyncConflict = (lastServerModifiedAt, lastSyncAt) => {
+    dispatch(hideLoadingMessage());
+    dispatch(setIsLoading(false, path));
+    dispatch(activatePopup('sync-confirmation', { lastServerModifiedAt, lastSyncAt, path }));
+  };
+
   restoreUnsyncedLocalCopy(path)(dispatch, getState)
-    .then(() => client.getFileContentsAndMetadata(path))
-    .then(({ contents, lastModifiedAt }) => {
+    .then(async () => {
+      const storedRemoteValidator = await getStoredRemoteValidator();
+      if (storedRemoteValidator && typeof client.getFileMetadata === 'function') {
+        const metadata = await client.getFileMetadata(path);
+        const isDirty = getState().org.present.getIn(['files', path, 'isDirty']);
+        const forcedPullOfDirtyFile = isDirty && forceAction === 'pull';
+
+        if (
+          remoteValidatorMatches(storedRemoteValidator, client, metadata) &&
+          !forcedPullOfDirtyFile
+        ) {
+          if (isDirty) {
+            await pushLocalFile();
+          } else {
+            announceNothingToSync();
+          }
+          return null;
+        }
+
+        return {
+          ...(await client.getFileContentsAndMetadata(path)),
+          hadStoredRemoteValidator: true,
+          checkedRemoteMetadata: metadata,
+          remoteRevisionChanged: !!(
+            metadata &&
+            metadata.validator &&
+            !remoteValidatorMatches(storedRemoteValidator, client, metadata)
+          ),
+        };
+      }
+
+      return client.getFileContentsAndMetadata(path).then((file) => ({
+        ...file,
+        hadStoredRemoteValidator: !!storedRemoteValidator,
+      }));
+    })
+    .then((file) => {
+      if (!file) {
+        return;
+      }
+
+      const { lastModifiedAt } = file;
       const isDirty = getState().org.present.getIn(['files', path, 'isDirty']);
       const lastServerModifiedAt = parseISO(lastModifiedAt);
       const lastSyncAt = getState().org.present.getIn(['files', path, 'lastSyncAt']);
 
-      if (isAfter(lastSyncAt, lastServerModifiedAt) || forceAction === 'push') {
+      if (forceAction === 'pull') {
+        pullRemoteFile(file);
+      } else if (forceAction === 'push') {
         if (isDirty) {
-          const contents = exportOrg({
+          return pushLocalFile();
+        }
+        announceNothingToSync();
+      } else if (file.remoteRevisionChanged) {
+        if (isDirty) {
+          showSyncConflict(lastServerModifiedAt, lastSyncAt);
+        } else {
+          pullRemoteFile(file);
+        }
+      } else if (isAfter(lastSyncAt, lastServerModifiedAt)) {
+        if (isDirty) {
+          return pushLocalFile();
+        }
+        const validator =
+          file.remoteValidator ||
+          (file.checkedRemoteMetadata && file.checkedRemoteMetadata.validator);
+        if (!file.hadStoredRemoteValidator && validator) {
+          const localContents = exportOrg({
             headers: getState().org.present.getIn(['files', path, 'headers']),
             linesBeforeHeadings: getState().org.present.getIn([
               'files',
@@ -175,69 +348,23 @@ const doSync = ({
             ]),
             dontIndent: getState().base.get('shouldNotIndentOnExport'),
           });
-          client
-            .updateFile(path, contents)
-            .then(() => {
-              if (!shouldSuppressMessages) {
-                dispatch(setDisappearingLoadingMessage(successMessage, 2000));
-              } else {
-                setTimeout(() => dispatch(hideLoadingMessage()), 2000);
-              }
-              dispatch(setIsLoading(false, path));
-              dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
-              // Edits made while the push was in progress are not on the
-              // server yet: keep the file unsynced and push them next.
-              const editedDuringPush =
-                exportOrg({
-                  headers: getState().org.present.getIn(['files', path, 'headers']),
-                  linesBeforeHeadings: getState().org.present.getIn([
-                    'files',
-                    path,
-                    'linesBeforeHeadings',
-                  ]),
-                  dontIndent: getState().base.get('shouldNotIndentOnExport'),
-                }) !== contents;
-              if (editedDuringPush) {
-                saveSyncedFile(getState(), path);
-                dispatch(sync({ path }));
-              } else {
-                dispatch(setDirty(false, path));
-                saveSyncedFile(getState(), path);
-              }
-            })
-            .catch((error) => {
-              const err = `There was an error pushing the file ${path}: ${error.toString()}`;
-              console.error(err);
-              dispatch(setDisappearingLoadingMessage(err, 5000));
-              dispatch(hideLoadingMessage());
-              dispatch(setIsLoading(false, path));
-              // Re-enqueue the file to be synchronized again
-              dispatch(sync({ path }));
-            });
-        } else {
-          if (!shouldSuppressMessages) {
-            dispatch(setDisappearingLoadingMessage('Nothing to sync', 2000));
+          if (localContents !== file.contents) {
+            pullRemoteFile(file);
           } else {
-            setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+            const storedValidator = remoteValidatorRecord(client, validator);
+            if (storedValidator) {
+              dispatch(setRemoteValidator(storedValidator, path));
+              saveSyncedFile(getState(), path);
+            }
+            announceNothingToSync();
           }
-          dispatch(setIsLoading(false, path));
+        } else {
+          announceNothingToSync();
         }
+      } else if (isDirty && forceAction !== 'pull') {
+        showSyncConflict(lastServerModifiedAt, lastSyncAt);
       } else {
-        if (isDirty && forceAction !== 'pull') {
-          dispatch(hideLoadingMessage());
-          dispatch(setIsLoading(false, path));
-          dispatch(activatePopup('sync-confirmation', { lastServerModifiedAt, lastSyncAt, path }));
-        } else {
-          dispatch(parseFile(path, contents));
-          dispatch(setDirty(false, path));
-          dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
-          if (!shouldSuppressMessages) {
-            dispatch(setDisappearingLoadingMessage(`Latest version pulled: ${path}`, 2000));
-          } else {
-            setTimeout(() => dispatch(hideLoadingMessage()), 2000);
-          }
-          dispatch(setIsLoading(false, path));
-        }
+        pullRemoteFile(file);
       }
     })
     .catch((error) => {
@@ -496,7 +623,12 @@ export const restoreUnsyncedLocalCopy = (path) => (dispatch, getState) => {
       if (!record || !record.isDirty || isLoaded()) {
         return false;
       }
-      dispatch({ type: 'PARSE_FILE', path, contents: record.contents });
+      dispatch({
+        type: 'PARSE_FILE',
+        path,
+        contents: record.contents,
+        remoteValidator: record.remoteValidator || null,
+      });
       dispatch(dirtyAction(true, path));
       if (record.lastSyncAt) {
         dispatch(setLastSyncAt(parseISO(record.lastSyncAt), path));

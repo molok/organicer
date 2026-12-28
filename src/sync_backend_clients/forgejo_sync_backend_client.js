@@ -189,6 +189,29 @@ export default () => {
     return data;
   };
 
+  const getFileMetadata = async (path) => {
+    const params = new URLSearchParams({
+      path: path.replace(/^\//, ''),
+      page: '1',
+      stat: 'false',
+      verification: 'false',
+      files: 'false',
+    });
+    const response = await fetch(`${getRepositoryApi()}/commits?${params}`, {
+      headers: authorizationHeader(),
+    });
+    if (!response.ok) {
+      const error = new Error(
+        `Unexpected response from commit metadata API. Status code: ${response.status}`
+      );
+      error.status = response.status;
+      throw error;
+    }
+    const commits = await response.json();
+    const latestCommit = Array.isArray(commits) ? commits[0] : null;
+    return latestCommit && latestCommit.sha ? { validator: latestCommit.sha } : null;
+  };
+
   const getDirectoryListing = async (path) => {
     const data = await callContentsApi(path);
     return {
@@ -207,6 +230,7 @@ export default () => {
     return {
       contents: base64ToUnicode(file.content),
       lastModifiedAt: file.last_commit_when,
+      remoteValidator: file.last_commit_sha || null,
     };
   };
 
@@ -281,6 +305,7 @@ export default () => {
     createFile,
     createAttachmentFile,
     getFileContentsAndMetadata,
+    getFileMetadata,
     getFileContents,
     getFileContentsAsBlob,
     deleteFile,

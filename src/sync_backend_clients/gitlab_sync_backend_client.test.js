@@ -240,6 +240,67 @@ describe('GitLab image attachments', () => {
       { method: 'HEAD' }
     );
   });
+
+  test('exposes a metadata-only revision for Org-file sync', async () => {
+    const headers = {
+      get: jest.fn((name) =>
+        name === 'x-gitlab-last-commit-id'
+          ? 'commit-id-123'
+          : name === 'x-gitlab-blob-id'
+          ? 'blob-id-123'
+          : null
+      ),
+    };
+    globalThis.fetch
+      .mockResolvedValueOnce(response(200, { default_branch: 'main' }))
+      .mockResolvedValueOnce({ ok: true, status: 200, headers });
+
+    const client = createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+    await expect(client.getFileMetadata('/notes/a.org')).resolves.toEqual({
+      validator: 'commit-id-123',
+    });
+    expect(globalThis.fetch).toHaveBeenNthCalledWith(
+      2,
+      'https://gitlab.com/api/v4/projects/test-project/repository/files/notes%2Fa.org?ref=main',
+      { method: 'HEAD' }
+    );
+  });
+
+  test('returns the same GitLab revision with downloaded Org contents', async () => {
+    const headers = {
+      get: jest.fn((name) => (name === 'x-gitlab-last-commit-id' ? 'commit-id-123' : null)),
+    };
+    globalThis.fetch
+      .mockResolvedValueOnce(response(200, { default_branch: 'main' }))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers,
+        text: () => Promise.resolve('* A\n'),
+      })
+      .mockResolvedValueOnce(
+        response(200, {
+          committed_date: '2026-10-09T10:00:00Z',
+          authored_date: '2026-10-09T10:00:00Z',
+        })
+      );
+
+    const client = createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+    await expect(client.getFileContentsAndMetadata('/notes/a.org')).resolves.toMatchObject({
+      contents: '* A\n',
+      remoteValidator: 'commit-id-123',
+    });
+  });
 });
 
 describe('createGitlabOAuth', () => {

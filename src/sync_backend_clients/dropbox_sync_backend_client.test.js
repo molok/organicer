@@ -52,7 +52,12 @@ test('uploads image attachments without overwriting and returns the resolved pat
 
 test('reads a file revision from Dropbox metadata without downloading the file', async () => {
   const filesGetMetadata = jest.fn().mockResolvedValue({
-    result: { '.tag': 'file', rev: 'rev-123', content_hash: 'sha256-abc' },
+    result: {
+      '.tag': 'file',
+      rev: 'rev-123',
+      content_hash: 'sha256-abc',
+      server_modified: '2026-10-09T10:00:00Z',
+    },
   });
   const filesDownload = jest.fn();
   Dropbox.mockImplementation(() => ({
@@ -67,6 +72,36 @@ test('reads a file revision from Dropbox metadata without downloading the file',
   const client = createDropboxSyncBackendClient();
 
   await expect(client.getBinaryFileMetadata('/images/example.png')).resolves.toBe('rev-123');
+  await expect(client.getFileMetadata('/notes/a.org')).resolves.toEqual({
+    validator: 'rev-123',
+    lastModifiedAt: '2026-10-09T10:00:00Z',
+  });
   expect(filesGetMetadata).toHaveBeenCalledWith({ path: '/images/example.png' });
+  expect(filesGetMetadata).toHaveBeenCalledWith({ path: '/notes/a.org' });
   expect(filesDownload).not.toHaveBeenCalled();
+});
+
+test('returns the Dropbox revision with a downloaded Org file', async () => {
+  const filesDownload = jest.fn().mockResolvedValue({
+    result: {
+      fileBlob: new Blob(['* A\n']),
+      rev: 'rev-456',
+      server_modified: '2026-10-09T10:00:00Z',
+    },
+  });
+  Dropbox.mockImplementation(() => ({
+    auth: {
+      setCodeVerifier: jest.fn(),
+      setRefreshToken: jest.fn(),
+    },
+    filesDownload,
+  }));
+
+  const client = createDropboxSyncBackendClient();
+
+  await expect(client.getFileContentsAndMetadata('/notes/a.org')).resolves.toMatchObject({
+    contents: '* A\n',
+    lastModifiedAt: '2026-10-09T10:00:00Z',
+    remoteValidator: 'rev-456',
+  });
 });

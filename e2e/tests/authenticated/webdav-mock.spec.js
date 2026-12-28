@@ -367,6 +367,30 @@ test.describe('WebDAV Mock Tests', () => {
       await expect(page.locator('text=Some task')).toBeVisible();
     });
 
+    test('reuses a cached Org file after reload when its ETag is unchanged', async ({ page }) => {
+      let fileGets = 0;
+      let fileStats = 0;
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (!url.pathname.endsWith('/webdav/test.org')) return;
+        if (request.method() === 'GET') fileGets += 1;
+        if (request.method() === 'PROPFIND') fileStats += 1;
+      });
+
+      await signInViaLocalStorage(page);
+      await expect(page.locator('.file-browser-container')).toBeVisible();
+      await page.click('text=test.org');
+      await expect(page.locator('.org-file-container')).toBeVisible();
+      await expect(page.locator('text=Sample File')).toBeVisible();
+      await expect.poll(() => fileGets).toBe(1);
+
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.locator('.org-file-container')).toBeVisible();
+      await expect(page.locator('text=Sample File')).toBeVisible();
+      await expect.poll(() => fileStats).toBe(2);
+      expect(fileGets).toBe(1);
+    });
+
     test('5. should save file changes', async ({ page }) => {
       await signInViaLocalStorage(page);
 

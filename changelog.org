@@ -7,6 +7,11 @@ All user visible changes to organice will be documented in this file.
 
 When there are updates to the changelog, you will be notified and see a 'gift' icon appear on the top right corner.
 
+* [2026-12-29 Tue]
+** Changed
+*** Avoid downloading unchanged Org files
+    - When a sync backend provides a stable revision, organice checks it before downloading a cached Org file and reuses the local copy if it has not changed.
+
 * [2026-12-28 Mon]
 ** Added
 *** Modern and Legacy interface styles

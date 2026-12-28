@@ -153,6 +153,36 @@ describe('Forgejo client', () => {
     );
   });
 
+  test('reads the latest file commit without requesting the file contents', async () => {
+    globalThis.fetch.mockResolvedValue(response(200, [{ sha: 'commit-sha-123' }]));
+    const client = createForgejoSyncBackendClient();
+
+    await expect(client.getFileMetadata('/notes/my file.org')).resolves.toEqual({
+      validator: 'commit-sha-123',
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = globalThis.fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/repos/owner/repo/commits?');
+    expect(new URL(url).searchParams.get('path')).toBe('notes/my file.org');
+    expect(options.method).toBeUndefined();
+  });
+
+  test('returns Forgejo file revision with downloaded Org contents', async () => {
+    globalThis.fetch.mockResolvedValue(
+      response(200, {
+        content: unicodeToBase64('* foo\n'),
+        last_commit_when: '2026-10-09T10:00:00Z',
+        last_commit_sha: 'commit-sha-123',
+      })
+    );
+    const client = createForgejoSyncBackendClient();
+
+    await expect(client.getFileContentsAndMetadata('/notes/a.org')).resolves.toMatchObject({
+      contents: '* foo\n',
+      remoteValidator: 'commit-sha-123',
+    });
+  });
+
   test('reads binary file contents as a Blob', async () => {
     const bytes = new Uint8Array([0, 137, 80, 78, 71, 255]);
     globalThis.fetch.mockResolvedValue(

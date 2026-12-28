@@ -32,6 +32,32 @@ describe('org actions', () => {
       jest.useRealTimers();
     });
 
+    const createSyncStore = ({
+      client,
+      isDirty = false,
+      path = '/a.org',
+      storedRevision = 'rev-1',
+    }) => {
+      const state = readInitialState();
+      state.base = state.base.set('online', true);
+      state.syncBackend = state.syncBackend.set('client', client);
+      state.org.present = state.org.present.set('path', path).set(
+        'files',
+        Map({
+          [path]: parseOrg('* Main\n')
+            .set('isDirty', isDirty)
+            .set('lastSyncAt', new Date('2026-01-01T00:00:00.000Z'))
+            .set(
+              'remoteValidator',
+              storedRevision
+                ? fromJS({ namespace: 'GitLab:test-project', value: storedRevision })
+                : null
+            ),
+        })
+      );
+      return createStore(rootReducer, state, applyMiddleware(thunk));
+    };
+
     it('syncs the dirty file instead of falling back to the currently viewed file', async () => {
       jest.useFakeTimers();
 
@@ -65,6 +91,152 @@ describe('org actions', () => {
 
       expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/b.org');
       expect(client.getFileContentsAndMetadata).not.toHaveBeenCalledWith('/a.org');
+    });
+
+    it('skips downloading a clean file when its remote revision is unchanged', async () => {
+      jest.useFakeTimers();
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn().mockResolvedValue({ validator: 'rev-1' }),
+        getFileContentsAndMetadata: jest.fn(),
+      };
+      const path = '/unchanged-clean.org';
+      const store = createSyncStore({ client, path });
+
+      store.dispatch(sync({ path }));
+      await flushPromises();
+
+      expect(client.getFileMetadata).toHaveBeenCalledWith(path);
+      expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
+      expect(store.getState().base.get('isLoading').includes(path)).toBe(false);
+    });
+
+    it('pushes dirty edits without downloading when the remote revision is unchanged', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest
+          .fn()
+          .mockResolvedValueOnce({ validator: 'rev-1' })
+          .mockResolvedValueOnce({ validator: 'rev-2' }),
+        getFileContentsAndMetadata: jest.fn(),
+        updateFile: jest.fn().mockResolvedValue(),
+      };
+      const path = '/unchanged-dirty.org';
+      const store = createSyncStore({ client, isDirty: true, path });
+
+      store.dispatch(sync({ path }));
+      await flushPromises();
+
+      expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
+      expect(client.updateFile).toHaveBeenCalledWith(path, expect.any(String));
+      expect(store.getState().org.present.getIn(['files', path, 'isDirty'])).toBe(false);
+      expect(store.getState().org.present.getIn(['files', path, 'remoteValidator', 'value'])).toBe(
+        'rev-2'
+      );
+    });
+
+    it('downloads the file when its remote revision changes', async () => {
+      jest.useFakeTimers();
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn().mockResolvedValue({ validator: 'rev-2' }),
+        getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+          contents: '* Remote\n',
+          lastModifiedAt: '2025-12-01T00:00:00.000Z',
+          remoteValidator: 'rev-2',
+        }),
+      };
+      const path = '/changed.org';
+      const store = createSyncStore({ client, path });
+
+      store.dispatch(sync({ path }));
+      await flushPromises();
+
+      expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith(path);
+      expect(store.getState().org.present.getIn(['files', path, 'remoteValidator', 'value'])).toBe(
+        'rev-2'
+      );
+      expect(
+        store.getState().org.present.getIn(['files', path, 'headers', 0, 'titleLine', 'rawTitle'])
+      ).toBe('Remote');
+    });
+
+    it('saves a validator after refreshing a legacy cache without one', async () => {
+      jest.useFakeTimers();
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn(),
+        getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+          contents: '* Main\n',
+          lastModifiedAt: '2025-12-01T00:00:00.000Z',
+          remoteValidator: 'rev-1',
+        }),
+      };
+      const path = '/legacy-cache.org';
+      const store = createSyncStore({ client, path, storedRevision: null });
+
+      store.dispatch(sync({ path }));
+      await flushPromises();
+
+      expect(client.getFileMetadata).not.toHaveBeenCalled();
+      expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith(path);
+      expect(store.getState().org.present.getIn(['files', path, 'remoteValidator', 'value'])).toBe(
+        'rev-1'
+      );
+    });
+
+    it('asks about conflicts when the remote revision changes despite an older server date', async () => {
+      jest.useFakeTimers();
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn().mockResolvedValue({ validator: 'rev-2' }),
+        getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+          contents: '* Remote\n',
+          lastModifiedAt: '2025-12-01T00:00:00.000Z',
+          remoteValidator: 'rev-2',
+        }),
+        updateFile: jest.fn(),
+      };
+      const path = '/changed-dirty.org';
+      const store = createSyncStore({ client, isDirty: true, path });
+
+      store.dispatch(sync({ path }));
+      await flushPromises();
+
+      expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith(path);
+      expect(client.updateFile).not.toHaveBeenCalled();
+      expect(store.getState().base.getIn(['activePopup', 'type'])).toBe('sync-confirmation');
+    });
+
+    it('downloads on an explicit pull of dirty edits despite a matching revision', async () => {
+      jest.useFakeTimers();
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn().mockResolvedValue({ validator: 'rev-1' }),
+        getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+          contents: '* Remote version\n',
+          lastModifiedAt: '2025-12-01T00:00:00.000Z',
+          remoteValidator: 'rev-1',
+        }),
+        updateFile: jest.fn(),
+      };
+      const path = '/forced-pull.org';
+      const store = createSyncStore({ client, isDirty: true, path });
+
+      store.dispatch(sync({ path, forceAction: 'pull' }));
+      await flushPromises();
+
+      expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith(path);
+      expect(client.updateFile).not.toHaveBeenCalled();
+      expect(store.getState().org.present.getIn(['files', path, 'isDirty'])).toBe(false);
     });
   });
 
@@ -351,6 +523,7 @@ describe('org actions', () => {
     describe('when the target file cannot be downloaded', () => {
       const failingClient = () => ({
         getFileContents: jest.fn(() => Promise.reject(new Error('Not found'))),
+        getFileContentsAndMetadata: jest.fn(() => Promise.reject(new Error('Not found'))),
       });
 
       it('gives up the capture, which stays stored', async () => {

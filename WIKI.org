@@ -629,8 +629,12 @@ easy:
    5. =createFile=
    6. =createAttachmentFile= (upload a binary file without replacing an existing attachment)
    7. =getFileContentsAndMetadata=
-   8. =getFileContents=
-   9. =deleteFile=
+   8. Optional: =getFileMetadata= returns a stable revision without the
+      file contents, so sync can skip downloading an unchanged cached
+      file. If a backend cannot provide one, sync falls back to
+      =getFileContentsAndMetadata=.
+   9. =getFileContents=
+   10. =deleteFile=
 3. That's it😂
 
 
@@ -691,6 +695,42 @@ We have already migrated from node-sass to sass in the past.
 With parcel, we have sass functionality integrated, once again. In
 case we ever need it, again, here's the commit removing all manual
 sass logic: 26fc36d0
+
+*** adr-005-metadata-first-org-sync
+:PROPERTIES:
+:CUSTOM_ID: adr-005-metadata-first-org-sync
+:END:
+
+**** Avoid downloading unchanged Org files
+
+***** Status
+
+Accepted
+
+***** Context
+
+Sync previously downloaded the full remote Org file before comparing
+its modification time with the local sync time. That transferred the
+file even when the cached copy was already current.
+
+***** Decision
+
+Sync clients may implement =getFileMetadata= to return a stable remote
+revision without the file contents. Persist that revision with each
+cached Org file and namespace it by backend. If the revision matches,
+reuse the local contents; if it differs, download the file. Use Dropbox
+revisions, GitLab commit IDs, Forgejo file commits, and WebDAV ETags
+when available. If a validator is missing or unreliable, keep the
+full-download path.
+
+***** Consequences
+
+The first sync of a legacy cache still downloads the file to learn its
+revision. A later sync needs a metadata request but avoids transferring
+the Org contents when unchanged. A confirmed remote change takes
+precedence over timestamp skew: clean files are pulled and dirty files
+use the existing conflict choice. Backends without a usable revision
+continue to rely on the existing timestamp-based behavior.
 
 
 * Building this documentation

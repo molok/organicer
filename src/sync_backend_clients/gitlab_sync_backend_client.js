@@ -330,6 +330,11 @@ export default (oauthClient) => {
     return {
       contents: await response.text(),
       commit: response.headers.get('x-gitlab-last-commit-id'),
+      remoteValidator:
+        response.headers.get('x-gitlab-last-commit-id') ||
+        response.headers.get('x-gitlab-blob-id') ||
+        response.headers.get('x-gitlab-content-sha256') ||
+        null,
     };
   };
 
@@ -357,6 +362,7 @@ export default (oauthClient) => {
     return {
       contents: file.contents,
       lastModifiedAt: await getCommitDate(file.commit),
+      remoteValidator: file.remoteValidator,
     };
   };
 
@@ -365,7 +371,7 @@ export default (oauthClient) => {
   const getFileContents = async (path) => (await getRawFile(path)).contents;
   const getFileContentsAsBlob = async (path) => (await getRawFileResponse(path)).blob();
 
-  const getBinaryFileMetadata = async (path) => {
+  const getFileMetadataResponse = async (path) => {
     const params = new URLSearchParams({
       ref: await getDefaultBranch(),
     });
@@ -384,12 +390,28 @@ export default (oauthClient) => {
       error.status = response.status;
       throw error;
     }
+    return response;
+  };
+
+  const getBinaryFileMetadata = async (path) => {
+    const response = await getFileMetadataResponse(path);
+    if (!response) return null;
     return (
       response.headers.get('x-gitlab-blob-id') ||
       response.headers.get('x-gitlab-content-sha256') ||
       response.headers.get('x-gitlab-last-commit-id') ||
       null
     );
+  };
+
+  const getFileMetadata = async (path) => {
+    const response = await getFileMetadataResponse(path);
+    if (!response) return null;
+    const validator =
+      response.headers.get('x-gitlab-last-commit-id') ||
+      response.headers.get('x-gitlab-blob-id') ||
+      response.headers.get('x-gitlab-content-sha256');
+    return validator ? { validator } : null;
   };
 
   const doCommit = async (action) => {
@@ -480,6 +502,7 @@ export default (oauthClient) => {
     createFile,
     createAttachmentFile,
     getFileContentsAndMetadata,
+    getFileMetadata,
     getFileContents,
     getFileContentsAsBlob,
     getBinaryFileMetadata,

@@ -317,18 +317,24 @@ leaves your device, except through your own synchronization back-end.
 *IndexedDB* (database =organice=, object store =files=) holds the local
 copies of your Org files. There is one record per file:
 
-| Field        | Purpose                                                         |
-|--------------+-----------------------------------------------------------------|
-| =path=       | Path of the file in the synchronization back-end                |
-| =contents=   | Full text of the file                                           |
-| =isDirty=    | Whether the copy has changes that are not synchronized yet      |
-| =lastSyncAt= | Last synchronization; decides between push, pull and asking you |
-| =updatedAt=  | Time the record was last written                                |
+| Field              | Purpose                                                           |
+|--------------------+-------------------------------------------------------------------|
+| =path=             | Path of the file in the synchronization back-end                  |
+| =contents=         | Full text of the file                                             |
+| =isDirty=          | Whether the copy has changes that are not synchronized yet        |
+| =lastSyncAt=       | Last synchronization; decides between push, pull and asking you   |
+| =remoteValidator=  | Backend revision used to skip downloads when the file is unchanged |
+| =updatedAt=        | Time the record was last written                                  |
 
 Contents and the =isDirty= flag are always written together. IndexedDB
 may use a large share of the device's free space. Should it ever run
 out, organice removes the oldest copies first, but never a copy with
 unsynchronized changes and never one of a file loaded on startup.
+When a backend exposes a stable revision, organice checks it before
+downloading a cached Org file; unchanged contents are reused locally.
+Dropbox revisions, GitLab commit IDs, Forgejo file commits, and WebDAV
+ETags are used when available. If the backend has no reliable revision,
+organice downloads the file as before.
 
 The object store =listings= holds the last listing of every folder
 visited in the file browser: its =path=, the =listing= (name, path and

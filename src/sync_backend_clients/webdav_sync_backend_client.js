@@ -87,10 +87,7 @@ export default (url, login, password) => {
 
   const uploadFile = (path, contents) =>
     new Promise((resolve, reject) =>
-      webdavClient
-        .putFileContents(path, contents, { overwrite: true })
-        .then(resolve())
-        .catch(reject)
+      webdavClient.putFileContents(path, contents, { overwrite: true }).then(resolve).catch(reject)
     );
 
   const updateFile = uploadFile;
@@ -138,6 +135,7 @@ export default (url, login, password) => {
               resolve({
                 contents: response,
                 lastModifiedAt: new Date(Date.parse(stat.lastmod)).toISOString(),
+                remoteValidator: stat.etag || null,
               });
             })
             .catch((error) => {
@@ -152,6 +150,17 @@ export default (url, login, password) => {
           reject(fileReadError(error));
         })
     );
+
+  const getFileMetadata = (path) =>
+    webdavClient
+      .stat(path)
+      .then((stat) => (stat.etag ? { validator: stat.etag } : null))
+      .catch((error) => {
+        if (error && error.response && [401, 403].indexOf(error.response.status) !== -1)
+          alert(login + '@' + url + ': ' + error.response.statusText);
+        console.error(path, ': get stat failed', error);
+        return Promise.reject(fileReadError(error));
+      });
 
   const getFileContents = (path) => {
     if (isEmpty(path)) return Promise.reject('No path given');
@@ -189,6 +198,7 @@ export default (url, login, password) => {
     createFile,
     createAttachmentFile,
     getFileContentsAndMetadata,
+    getFileMetadata,
     getFileContents,
     getFileContentsAsBlob,
     deleteFile,
