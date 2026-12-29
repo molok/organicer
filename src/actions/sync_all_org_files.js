@@ -19,6 +19,7 @@ let activeOrgSyncPromise = null;
 let activeOrgSyncClient = null;
 let activeOrgSyncAbortController = null;
 const OFFLINE_LISTING_CACHE_VERSION = 1;
+const FILE_MODIFICATION_METADATA_VERSION = 1;
 
 const getDirtyOrgPaths = async (getState) => {
   const paths = new Set();
@@ -37,6 +38,36 @@ const getDirtyOrgPaths = async (getState) => {
 };
 
 const isOrgFilePath = (path) => /\.org$/i.test(path || '');
+
+const getCachedOrgPathsMissingModifiedAt = async (client, getState) => {
+  if (!client.binaryCacheNamespace) return [];
+
+  const records = await getAllFileRecords().catch(() => []);
+  const recordsByPath = new Map(records.map((record) => [record.path, record]));
+  const files = getState().org.present.get('files');
+  const paths = new Set();
+  const considerFile = (path, file, record) => {
+    if (
+      !isOrgFilePath(path) ||
+      (file && file.get('isDirty')) ||
+      (record && record.isDirty) ||
+      (file && file.get('lastModifiedAt')) ||
+      (record && record.lastModifiedAt)
+    ) {
+      return;
+    }
+    const validator =
+      plainRemoteValidator(file && file.get('remoteValidator')) ||
+      plainRemoteValidator(record && record.remoteValidator);
+    if (validator && validator.namespace === client.binaryCacheNamespace) {
+      paths.add(path);
+    }
+  };
+
+  records.forEach((record) => considerFile(record.path, files.get(record.path), record));
+  files.forEach((file, path) => considerFile(path, file, recordsByPath.get(path)));
+  return Array.from(paths);
+};
 
 const getAffectedDirectoryPaths = (paths, client) => {
   const rootPath = client.type === 'Dropbox' ? '' : '/';
@@ -103,6 +134,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   let fullScan = true;
   let listingCacheBackfill = false;
   let listingOnlyBackfill = false;
+  let metadataCacheBackfill = false;
+  let metadataOnlyBackfill = false;
+  let metadataBackfillPaths = [];
   let changes = [];
   let issueCount = 0;
   let issues = [];
@@ -145,9 +179,16 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
       checkpoint = getOrgSyncCheckpoint(client);
       listingCacheBackfill =
         !!checkpoint && checkpoint.offlineListingCacheVersion !== OFFLINE_LISTING_CACHE_VERSION;
+      metadataCacheBackfill =
+        !!checkpoint &&
+        checkpoint.fileModificationMetadataVersion !== FILE_MODIFICATION_METADATA_VERSION;
       const sameCheckpoint =
         checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha === snapshot.sha;
-      if (sameCheckpoint && !listingCacheBackfill) {
+      if (metadataCacheBackfill) {
+        metadataBackfillPaths = await getCachedOrgPathsMissingModifiedAt(client, getState);
+        if (!isCurrentRun()) return;
+      }
+      if (sameCheckpoint && !listingCacheBackfill && !metadataCacheBackfill) {
         const dirtyPaths = await getDirtyOrgPaths(getState);
         if (!isCurrentRun()) return;
         updateStatus({
@@ -172,7 +213,14 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         return;
       }
 
-      if (listingCacheBackfill) {
+      if (sameCheckpoint) {
+        listingOnlyBackfill = listingCacheBackfill;
+        metadataOnlyBackfill = metadataCacheBackfill && !listingCacheBackfill;
+        if (metadataOnlyBackfill) {
+          fullScan = false;
+          changes = metadataBackfillPaths.map((path) => ({ path, deleted: false }));
+        }
+      } else if (listingCacheBackfill) {
         listingOnlyBackfill = !!sameCheckpoint;
         if (!listingOnlyBackfill) {
           fallbackMessage = 'Folder listings are being refreshed during a full scan.';
@@ -228,7 +276,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   const deletedPaths = fullScan
     ? []
     : Array.from(new Set(changes.filter((change) => change.deleted).map((change) => change.path)));
-  if (!fullScan && paths.length + deletedPaths.length) {
+  if (!fullScan && !metadataOnlyBackfill && paths.length + deletedPaths.length) {
     const listingSync = await cacheOfflineDirectoryListings(
       client,
       getAffectedDirectoryPaths(paths.concat(deletedPaths), client),
@@ -239,7 +287,19 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     issueCount += listingSync.issues.length;
     issues = issues.concat(listingSync.issues);
   }
-  const pathsToIndex = listingOnlyBackfill ? [] : paths;
+  const pathsToIndex = listingOnlyBackfill
+    ? metadataBackfillPaths.filter((path) => paths.includes(path))
+    : Array.from(
+        new Set(
+          paths.concat(
+            metadataCacheBackfill
+              ? metadataBackfillPaths.filter((path) =>
+                  fullScan ? paths.includes(path) : !deletedPaths.includes(path)
+                )
+              : []
+          )
+        )
+      );
   total = pathsToIndex.length + deletedPaths.length;
   updateStatus({
     status: 'running',
@@ -402,6 +462,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           sha: snapshot.sha,
           completedAt: new Date().toISOString(),
           offlineListingCacheVersion: OFFLINE_LISTING_CACHE_VERSION,
+          fileModificationMetadataVersion: FILE_MODIFICATION_METADATA_VERSION,
         });
         if (!checkpointSaved) {
           issueCount += 1;
@@ -425,13 +486,15 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   if (!isCurrentRun()) return;
 
   const checkedCount = listingOnlyBackfill
-    ? 0
+    ? pathsToIndex.length
     : fullScan
-    ? paths.length
-    : paths.length + deletedPaths.length;
+    ? pathsToIndex.length
+    : pathsToIndex.length + deletedPaths.length;
   let status = 'complete';
   let message = listingOnlyBackfill
-    ? 'Saved folder listings for offline browsing; file contents were not rechecked.'
+    ? pathsToIndex.length
+      ? `Saved folder listings and refreshed metadata for ${pathsToIndex.length} cached Org file(s); file contents were not rechecked.`
+      : 'Saved folder listings for offline browsing; file contents were not rechecked.'
     : `Checked ${checkedCount} remote Org file(s); updated ${downloadedCount}.`;
   if (conflictPaths.length || issueCount) {
     status = 'attention';

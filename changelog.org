@@ -35,6 +35,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - GitLab can return the same blob ID for files at different paths. The file browser now uses each path as the row key, avoiding duplicate-key warnings.
 *** Keep synchronized Org folders browsable offline
     - The all-Org sync setting now saves each visited folder listing along with file contents, so cached Org files can be reached from the File Browser without a network connection. Existing GitLab checkpoints get a one-time listing backfill without rechecking file contents.
+*** Backfill modification dates for cached GitLab files
+    - A one-time metadata-only pass fills missing commit dates for cached files without downloading their contents again, so dates are available when those files are opened offline.
 
 * [2026-12-28 Mon]
 ** Added

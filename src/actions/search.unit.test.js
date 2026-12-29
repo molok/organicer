@@ -417,7 +417,10 @@ describe('keep all Org files synchronized', () => {
         .fn()
         .mockResolvedValue(listing([{ path: '/legacy.org', isDirectory: false }])),
       getMoreDirectoryListing: jest.fn(),
-      getFileMetadata: jest.fn().mockResolvedValue({ validator: 'file-commit-1' }),
+      getFileMetadata: jest.fn().mockResolvedValue({
+        validator: 'file-commit-1',
+        lastModifiedAt: '2026-10-09T10:00:00.000Z',
+      }),
       getFileContentsAndMetadata: jest.fn(),
     };
     await putFileRecord({
@@ -436,10 +439,14 @@ describe('keep all Org files synchronized', () => {
     expect(client.getDirectoryListing).toHaveBeenCalledWith('/', {
       signal: expect.any(AbortSignal),
     });
-    expect(client.getFileMetadata).not.toHaveBeenCalled();
+    expect(client.getFileMetadata).toHaveBeenCalledWith('/legacy.org', {
+      includeLastModifiedAt: true,
+      signal: expect.any(AbortSignal),
+    });
     expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
     expect(await getFileRecord('/legacy.org')).toMatchObject({
       contents: '* Previously synchronized\n',
+      lastModifiedAt: '2026-10-09T10:00:00.000Z',
     });
     expect(await getListingRecord('/')).toMatchObject({
       listing: [{ path: '/legacy.org', isDirectory: false }],
@@ -447,10 +454,58 @@ describe('keep all Org files synchronized', () => {
     expect(getOrgSyncCheckpoint(client)).toMatchObject({
       sha: 'head-1',
       offlineListingCacheVersion: 1,
+      fileModificationMetadataVersion: 1,
     });
     expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
       'file contents were not rechecked'
     );
+  });
+
+  test('backfills cached GitLab commit dates without downloading file contents', async () => {
+    const lastModifiedAt = '2026-10-09T10:00:00.000Z';
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn().mockResolvedValue({
+        validator: 'file-commit-1',
+        lastModifiedAt,
+      }),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    await putFileRecord({
+      path: '/cached.org',
+      contents: '* Cached note\n',
+      isDirty: false,
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'file-commit-1' },
+    });
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).not.toHaveBeenCalled();
+    expect(client.getDirectoryListing).not.toHaveBeenCalled();
+    expect(client.getFileMetadata).toHaveBeenCalledWith('/cached.org', {
+      includeLastModifiedAt: true,
+      signal: expect.any(AbortSignal),
+    });
+    expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
+    expect(await getFileRecord('/cached.org')).toMatchObject({ lastModifiedAt });
+    expect(store.getState().org.present.getIn(['files', '/cached.org', 'lastModifiedAt'])).toBe(
+      lastModifiedAt
+    );
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({
+      fileModificationMetadataVersion: 1,
+    });
   });
 
   test('skips discovery and per-file checks when the GitLab branch head is unchanged', async () => {
@@ -469,6 +524,7 @@ describe('keep all Org files synchronized', () => {
       branch: 'main',
       sha: 'head-1',
       offlineListingCacheVersion: 1,
+      fileModificationMetadataVersion: 1,
     });
     enableAutomaticSync(store);
 

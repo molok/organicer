@@ -644,6 +644,9 @@ Browser can navigate to these files offline. Incremental GitLab updates
 refresh only the affected folders and their ancestors. After upgrading
 from a version that did not cache these listings, organice makes one
 directory-only pass without rechecking file contents.
+After upgrading from a version that did not cache modification dates,
+GitLab makes a one-time metadata-only pass for cached files without
+downloading their contents again.
 
 The setting never overwrites unsynchronized local edits. Local-only
 edits remain pending push (the existing =Live sync= setting controls

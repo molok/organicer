@@ -1,6 +1,7 @@
 import { addSeconds, parseISO } from 'date-fns';
 
 import { getFileRecord, putListingRecord } from '../util/file_store';
+import { saveSyncedFile } from '../util/file_persister';
 import {
   plainRemoteValidator,
   remoteValidatorMatches,
@@ -11,7 +12,13 @@ import {
   isPathWithinGlobalSearchRoot,
   normalizeGlobalSearchRoot,
 } from '../util/global_search_scope';
-import { parseFile, setDirty, setLastSyncAt, setSearchFilterInformation } from './org';
+import {
+  parseFile,
+  setDirty,
+  setLastModifiedAt,
+  setLastSyncAt,
+  setSearchFilterInformation,
+} from './org';
 import { setSearchAllOrgFiles } from './base';
 
 export const ORG_FILE_INDEX_WORKERS = 3;
@@ -224,6 +231,30 @@ export const indexOrgFile = async ({
   const storedValidator =
     plainRemoteValidator(currentFile && currentFile.get('remoteValidator')) ||
     (record && record.remoteValidator);
+  const storedLastModifiedAt =
+    (currentFile && currentFile.get('lastModifiedAt')) || (record && record.lastModifiedAt);
+  const fetchMetadata = () =>
+    retryOnTooManyRequests(
+      () =>
+        client.type === 'GitLab'
+          ? client.getFileMetadata(path, {
+              includeLastModifiedAt: !storedLastModifiedAt,
+              signal: retryOptions.signal,
+            })
+          : callClientMethod(client, 'getFileMetadata', [path], retryOptions),
+      retryOptions
+    );
+  const persistRemoteModificationDate = async (metadata) => {
+    const lastModifiedAt = metadata && metadata.lastModifiedAt;
+    if (
+      !lastModifiedAt ||
+      lastModifiedAt === getState().org.present.getIn(['files', path, 'lastModifiedAt'])
+    ) {
+      return;
+    }
+    dispatch(setLastModifiedAt(lastModifiedAt, path));
+    await saveSyncedFile(getState(), path);
+  };
   if ((record && record.isDirty) || currentFileIsDirty(getState, path)) {
     if (record && record.isDirty && !currentFileIsDirty(getState, path)) {
       dispatch({
@@ -240,14 +271,13 @@ export const indexOrgFile = async ({
     }
 
     try {
-      const metadata = await retryOnTooManyRequests(
-        () => callClientMethod(client, 'getFileMetadata', [path], retryOptions),
-        retryOptions
-      );
+      const metadata = await fetchMetadata();
       if (!isCurrentRun()) return {};
+      const conflict = !remoteValidatorMatches(storedValidator, client, metadata);
+      await persistRemoteModificationDate(metadata);
       return {
         unsynced: true,
-        conflict: !remoteValidatorMatches(storedValidator, client, metadata),
+        conflict,
       };
     } catch (error) {
       return {
@@ -264,13 +294,11 @@ export const indexOrgFile = async ({
 
   if (hasLocalCopy && storedValidator && typeof client.getFileMetadata === 'function') {
     try {
-      const metadata = await retryOnTooManyRequests(
-        () => callClientMethod(client, 'getFileMetadata', [path], retryOptions),
-        retryOptions
-      );
+      const metadata = await fetchMetadata();
       if (!isCurrentRun()) return {};
       metadataValidator = metadata && metadata.validator;
       if (remoteValidatorMatches(storedValidator, client, metadata)) {
+        await persistRemoteModificationDate(metadata);
         return { usedCache: true };
       }
     } catch (error) {
