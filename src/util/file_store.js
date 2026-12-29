@@ -259,8 +259,53 @@ export const getAllBinaryCacheRecords = async () => {
   return requestToPromise(transaction.objectStore(BINARY_CACHE_STORE_NAME).getAll());
 };
 
+export const getBinaryCacheSummary = async () => {
+  const database = await openFileStore();
+  if (!database) {
+    return { count: 0, totalBytes: 0 };
+  }
+
+  const transaction = database.transaction(BINARY_CACHE_STORE_NAME, 'readonly');
+  const done = transactionDone(transaction);
+  let count = 0;
+  let totalBytes = 0;
+
+  try {
+    await new Promise((resolve, reject) => {
+      const request = transaction.objectStore(BINARY_CACHE_STORE_NAME).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          resolve();
+          return;
+        }
+
+        const blob = cursor.value && cursor.value.blob;
+        count += 1;
+        totalBytes +=
+          blob && typeof blob.size === 'number'
+            ? blob.size
+            : blob && typeof blob.byteLength === 'number'
+            ? blob.byteLength
+            : 0;
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+    await done;
+  } catch (error) {
+    done.catch(() => {});
+    throw error;
+  }
+
+  return { count, totalBytes };
+};
+
 export const deleteBinaryCacheRecord = (cacheKey) =>
   withStore('readwrite', (store) => store.delete(cacheKey), BINARY_CACHE_STORE_NAME);
+
+export const clearBinaryCacheStore = () =>
+  withStore('readwrite', (store) => store.clear(), BINARY_CACHE_STORE_NAME);
 
 const putBinaryCacheRecordOnce = (record) =>
   withStore(

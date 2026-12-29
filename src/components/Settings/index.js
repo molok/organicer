@@ -13,6 +13,7 @@ import './stylesheet.css';
 import TabButtons from '../UI/TabButtons';
 import Switch from '../UI/Switch';
 import ExternalLink from '../UI/ExternalLink';
+import BinaryCacheSettings from './BinaryCacheSettings';
 import StorageDiagnostics from './StorageDiagnostics';
 import NotificationSettings from './NotificationSettings';
 
@@ -535,6 +536,7 @@ const Settings = ({
       </div>
 
       <StorageDiagnostics />
+      <BinaryCacheSettings />
 
       <div className="settings-buttons-container">
         <button className="btn settings-btn" onClick={handleCaptureTemplatesClick}>

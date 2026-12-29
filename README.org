@@ -365,10 +365,11 @@ On startup, organice moves such old copies to IndexedDB, including
 unsynchronized changes. A copy is removed from localStorage only after
 it was written to IndexedDB and read back.
 
-The settings show an overview of the storage organice uses (section
-"Storage"), including the largest localStorage entries and any writes
-that failed since organice was started. Signing out deletes everything
-organice stored in your browser.
+The Settings view shows Org file copies and the binary image cache
+separately. You can clear the binary cache without deleting Org files
+or unsynchronized edits. It also shows the largest localStorage entries
+and any writes that failed since organice was started. Signing out
+deletes everything organice stored in your browser.
 
 ** Multi file support
    :PROPERTIES:
@@ -598,6 +599,18 @@ interface. Please find them in the 'settings' view (cogs icon in the
 header on the right).
 
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-settings.png]]
+
+** Manage the local image cache
+   :PROPERTIES:
+   :CUSTOM_ID: binary-image-cache
+   :END:
+
+In Settings, =Binary cache (images)= shows the number and total size of
+cached binary files separately from local Org file copies. =Clear binary
+cache= removes only those cached binary files; it does not delete Org
+files or unsynchronized edits. Images can be downloaded again when
+opened online. Organice continues to evict the least recently used
+binary entries automatically when browser storage is low.
 
 ** GitLab API request limit
 :PROPERTIES:

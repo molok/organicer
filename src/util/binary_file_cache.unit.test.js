@@ -2,7 +2,11 @@
 
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { clearInFlightBinaryFileRequests, getCachedBinaryFile } from './binary_file_cache';
+import {
+  clearCachedBinaryFiles,
+  clearInFlightBinaryFileRequests,
+  getCachedBinaryFile,
+} from './binary_file_cache';
 import * as fileStore from './file_store';
 
 const cloneForFakeIndexedDb = (value) => {
@@ -184,5 +188,37 @@ describe('binary file cache', () => {
     await request;
 
     expect(await fileStore.getBinaryCacheRecord(cacheKey)).toBeUndefined();
+  });
+
+  test('clearing the binary cache keeps Org files and blocks pending image writes', async () => {
+    const cacheKey = 'GitLab:project:/image.png';
+    await fileStore.putFileRecord({
+      path: '/notes.org',
+      contents: '* Unsynced\n',
+      isDirty: true,
+    });
+    let completeFetch;
+    let signalFetchStarted;
+    const fetchStarted = new Promise((resolve) => {
+      signalFetchStarted = resolve;
+    });
+    const request = getCachedBinaryFile(cacheKey, {
+      fetchFile: () =>
+        new Promise((resolve) => {
+          completeFetch = resolve;
+          signalFetchStarted();
+        }),
+    });
+    await fetchStarted;
+
+    await clearCachedBinaryFiles();
+    completeFetch(new Blob(['image']));
+    await request;
+
+    expect(await fileStore.getAllBinaryCacheRecords()).toEqual([]);
+    expect(await fileStore.getFileRecord('/notes.org')).toMatchObject({
+      contents: '* Unsynced\n',
+      isDirty: true,
+    });
   });
 });

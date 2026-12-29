@@ -173,6 +173,32 @@ test.describe('WebDAV Mock Tests', () => {
     await expect(pathTextToggle).toHaveText('[file:images/example.svg]');
   });
 
+  test('clears the binary image cache separately from the Org file cache', async ({ page }) => {
+    const imageOrg = '* Image\n[[file:images/example.svg][Cached image]]\n';
+    const imageSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#287a70"/></svg>';
+    webdavMock.addMockFile('/notes/image.org', imageOrg);
+    webdavMock.addMockFile('/notes/images/example.svg', Buffer.from(imageSvg));
+
+    await signInViaLocalStorage(page);
+    await page.goto('/file/notes/image.org');
+    await page.locator('.title-line-text', { hasText: 'Image' }).click();
+    const image = page.getByRole('img', { name: 'Cached image' });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((element) => element.naturalWidth)).toBe(24);
+
+    await page.click('a[href="/settings"]');
+    const cacheSettings = page.getByTestId('binary-cache-manager');
+    await expect(cacheSettings.getByTestId('binary-cache-summary')).toContainText('1 cached item');
+    await expect(cacheSettings.getByTestId('binary-cache-summary')).toContainText('B)');
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await cacheSettings.getByTestId('binary-cache-clear').click();
+    await expect(cacheSettings.getByTestId('binary-cache-summary')).toHaveText(
+      '0 cached items (0 B)'
+    );
+  });
+
   test('uploads images beside the Org file and inserts links in title and body', async ({
     page,
   }) => {

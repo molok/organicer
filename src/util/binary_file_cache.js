@@ -1,4 +1,9 @@
-import { deleteBinaryCacheRecord, getBinaryCacheRecord, putBinaryCacheRecord } from './file_store';
+import {
+  clearBinaryCacheStore,
+  deleteBinaryCacheRecord,
+  getBinaryCacheRecord,
+  putBinaryCacheRecord,
+} from './file_store';
 
 const inFlightRequests = new Map();
 const cacheKeyGenerations = new Map();
@@ -93,4 +98,9 @@ export const clearInFlightBinaryFileRequests = () => {
   cacheGeneration += 1;
   cacheKeyGenerations.clear();
   inFlightRequests.clear();
+};
+
+export const clearCachedBinaryFiles = async () => {
+  clearInFlightBinaryFileRequests();
+  await clearBinaryCacheStore();
 };

@@ -101,6 +101,30 @@ describe('file store', () => {
     expect(record.lastAccessedAt).toBeTruthy();
   });
 
+  test('summarizes binary cache size without changing access times', async () => {
+    await fileStore.putBinaryCacheRecord({
+      cacheKey: 'GitLab:project:/small.svg',
+      blob: new Blob(['image']),
+    });
+    await fileStore.putBinaryCacheRecord({
+      cacheKey: 'GitLab:project:/large.svg',
+      blob: new Blob(['another image']),
+    });
+    const accessTimesBefore = (
+      await fileStore.getAllBinaryCacheRecords()
+    ).map(({ cacheKey, lastAccessedAt }) => [cacheKey, lastAccessedAt]);
+
+    const summary = await fileStore.getBinaryCacheSummary();
+
+    expect(summary).toEqual({ count: 2, totalBytes: 18 });
+    expect(
+      (await fileStore.getAllBinaryCacheRecords()).map(({ cacheKey, lastAccessedAt }) => [
+        cacheKey,
+        lastAccessedAt,
+      ])
+    ).toEqual(accessTimesBefore);
+  });
+
   test('updates fields of an existing record and keeps the rest', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* A', isDirty: false });
 
@@ -136,6 +160,28 @@ describe('file store', () => {
     await fileStore.clearFileStore();
     expect(await fileStore.getAllFileRecords()).toEqual([]);
     expect(await fileStore.getBinaryCacheRecord('GitLab:project:/image.png')).toBeUndefined();
+  });
+
+  test('clears only the binary cache and keeps Org files and folder listings', async () => {
+    await fileStore.putFileRecord({
+      path: '/notes.org',
+      contents: '* Unsynced\n',
+      isDirty: true,
+    });
+    await fileStore.putListingRecord({ path: '/', listing: [] });
+    await fileStore.putBinaryCacheRecord({
+      cacheKey: 'GitLab:project:/image.png',
+      blob: new Blob(['image']),
+    });
+
+    await fileStore.clearBinaryCacheStore();
+
+    expect(await fileStore.getAllBinaryCacheRecords()).toEqual([]);
+    expect(await fileStore.getFileRecord('/notes.org')).toMatchObject({
+      contents: '* Unsynced\n',
+      isDirty: true,
+    });
+    expect(await fileStore.getListingRecord('/')).toMatchObject({ listing: [] });
   });
 });
 

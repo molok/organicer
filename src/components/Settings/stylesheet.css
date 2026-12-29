@@ -134,3 +134,25 @@
   color: var(--base0);
   margin-top: 5px;
 }
+
+.binary-cache-settings {
+  border-top: 1px solid var(--base2);
+}
+
+.binary-cache-settings__controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  font-size: 14px;
+}
+
+.binary-cache-settings__controls .btn {
+  flex: 0 0 auto;
+}
+
+.binary-cache-settings__retry {
+  margin-left: 8px;
+}

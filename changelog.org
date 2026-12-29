@@ -9,6 +9,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 
 * [2026-12-29 Tue]
 ** Added
+*** Manage the binary image cache separately
+    - Settings now shows the binary cache's item count and size and can clear cached images without removing local Org files or unsynchronized edits.
 *** Keep all remote Org files in sync
     - Enable this opt-in setting to cache and update every remote =.org= file. GitLab checks the branch commit first and processes only changed Org files after the initial scan; incomplete comparisons fall back to a full scan. Unsynced local edits are preserved and reported. [[https://github.com/200ok-ch/organice/issues/1174][Feature request]]
 *** Search all remote Org files
