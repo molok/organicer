@@ -14,6 +14,10 @@ files current without repeating that work when the repository has not changed.
   and when it becomes visible.
 - Store a device-local checkpoint for the backend/project. The checkpoint is
   advanced only after the remote snapshot has been fully reconciled.
+- Save complete directory listings during full scans and refresh the affected
+  folders and their ancestors during GitLab deltas, so cached files can be
+  reached through the File Browser while offline. Older GitLab checkpoints get
+  a one-time directory-only backfill without rechecking cached file contents.
 - For GitLab, store the default branch commit SHA. If it is unchanged, skip
   directory discovery and per-file metadata requests. If it changed, compare
   the saved and current commits and process only changed `.org` paths.

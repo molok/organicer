@@ -1,6 +1,6 @@
 import { addSeconds, parseISO } from 'date-fns';
 
-import { getFileRecord } from '../util/file_store';
+import { getFileRecord, putListingRecord } from '../util/file_store';
 import {
   plainRemoteValidator,
   remoteValidatorMatches,
@@ -34,10 +34,11 @@ const directoryEntries = async (client, path, isCurrentRun, retryOptions) => {
     () => callClientMethod(client, 'getDirectoryListing', [path], retryOptions),
     retryOptions
   );
-  if (!page || !isCurrentRun()) return [];
+  if (!page || !isCurrentRun()) return { entries: [], complete: false };
   const entries = [...(page.listing || [])];
 
-  while (page.hasMore && isCurrentRun()) {
+  while (page.hasMore) {
+    if (!isCurrentRun()) return { entries, complete: false };
     page = await retryOnTooManyRequests(
       () =>
         callClientMethod(
@@ -48,20 +49,58 @@ const directoryEntries = async (client, path, isCurrentRun, retryOptions) => {
         ),
       retryOptions
     );
-    if (!page || !isCurrentRun()) return entries;
+    if (!page) return { entries, complete: false };
     entries.push(...(page.listing || []));
   }
 
-  return entries;
+  return { entries, complete: true };
 };
 
 const normalizeDirectoryPath = (path) => (path === '/' ? '/' : path.replace(/\/+$/, ''));
+
+const saveDirectoryListing = (path, entries) =>
+  putListingRecord({
+    path,
+    listing: entries.map((entry) => (entry && entry.toJS ? entry.toJS() : entry)),
+  });
+
+export const cacheOfflineDirectoryListings = async (
+  client,
+  paths,
+  isCurrentRun = () => true,
+  retryOptions = {}
+) => {
+  const issues = [];
+  for (const path of new Set(paths)) {
+    if (!isCurrentRun()) break;
+    try {
+      const { entries, complete } = await directoryEntries(
+        client,
+        path,
+        isCurrentRun,
+        retryOptions
+      );
+      if (!isCurrentRun()) break;
+      if (!complete) {
+        issues.push(`${path || '/'}: directory listing was incomplete.`);
+        continue;
+      }
+      await saveDirectoryListing(path, entries);
+    } catch (error) {
+      issues.push(
+        `${path || '/'}: could not cache the directory listing (${error.message || error})`
+      );
+    }
+  }
+  return { issues };
+};
 
 export const discoverOrgFiles = async (
   client,
   isCurrentRun = () => true,
   retryOptions = {},
-  rootPath = ''
+  rootPath = '',
+  { saveListings = false } = {}
 ) => {
   const searchRoot = normalizeGlobalSearchRoot(rootPath, client.type);
   const directories = [searchRoot];
@@ -75,7 +114,24 @@ export const discoverOrgFiles = async (
     visitedDirectories.add(directory);
 
     try {
-      const entries = await directoryEntries(client, directory, isCurrentRun, retryOptions);
+      const { entries, complete } = await directoryEntries(
+        client,
+        directory,
+        isCurrentRun,
+        retryOptions
+      );
+      if (!isCurrentRun()) break;
+      if (!complete) {
+        issues.push(`${directory || '/'}: directory listing was incomplete.`);
+      } else if (saveListings) {
+        try {
+          await saveDirectoryListing(directory, entries);
+        } catch (error) {
+          issues.push(
+            `${directory || '/'}: could not cache the directory listing (${error.message || error})`
+          );
+        }
+      }
       if (!isCurrentRun()) break;
 
       entries.forEach((entry) => {

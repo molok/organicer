@@ -639,6 +639,11 @@ the checkpoint; the next check starts from the last fully reconciled
 commit.
 Other backends use recursive directory discovery and their per-file
 revisions where available.
+The scan also caches each visited folder's complete listing, so the File
+Browser can navigate to these files offline. Incremental GitLab updates
+refresh only the affected folders and their ancestors. After upgrading
+from a version that did not cache these listings, organice makes one
+directory-only pass without rechecking file contents.
 
 The setting never overwrites unsynchronized local edits. Local-only
 edits remain pending push (the existing =Live sync= setting controls

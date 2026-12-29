@@ -7,13 +7,19 @@ import { fromJS, List, Map } from 'immutable';
 import thunk from 'redux-thunk';
 
 import rootReducer from '../reducers';
-import { getFileRecord, resetFileStoreConnection, putFileRecord } from '../util/file_store';
+import {
+  getFileRecord,
+  getListingRecord,
+  resetFileStoreConnection,
+  putFileRecord,
+} from '../util/file_store';
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { readInitialState } from '../util/settings_persister';
 import { setSearchFilterInformation } from './org';
-import { setShouldSyncAllOrgFiles } from './base';
+import { setIsOnline, setShouldSyncAllOrgFiles } from './base';
 import { cancelGlobalSearchIndex, discoverOrgFiles, indexAllOrgFiles } from './search';
 import { syncAllOrgFiles } from './sync_all_org_files';
+import { getDirectoryListing as loadDirectoryListing } from './sync_backend';
 
 const cloneForFakeIndexedDb = (value) => {
   if (value instanceof Blob) {
@@ -86,11 +92,20 @@ describe('global Org search', () => {
         .mockResolvedValue(listing([{ path: '/second.org', isDirectory: false }])),
     };
 
-    const { paths, issues } = await discoverOrgFiles(client);
+    const { paths, issues } = await discoverOrgFiles(client, undefined, {}, '', {
+      saveListings: true,
+    });
 
     expect(paths).toEqual(['/first.org', '/notes/nested.org', '/second.org']);
     expect(issues).toEqual([]);
     expect(client.getMoreDirectoryListing).toHaveBeenCalledTimes(1);
+    expect(await getListingRecord('/')).toMatchObject({
+      listing: expect.arrayContaining([
+        { path: '/first.org', isDirectory: false },
+        { path: '/notes', isDirectory: true },
+        { path: '/second.org', isDirectory: false },
+      ]),
+    });
   });
 
   test('discovers only Org files within the selected root folder', async () => {
@@ -392,6 +407,52 @@ describe('global Org search', () => {
 describe('keep all Org files synchronized', () => {
   const enableAutomaticSync = (store) => store.dispatch(setShouldSyncAllOrgFiles(true));
 
+  test('backfills offline folder listings for an existing GitLab checkpoint', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest
+        .fn()
+        .mockResolvedValue(listing([{ path: '/legacy.org', isDirectory: false }])),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn().mockResolvedValue({ validator: 'file-commit-1' }),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    await putFileRecord({
+      path: '/legacy.org',
+      contents: '* Previously synchronized\n',
+      isDirty: false,
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'file-commit-1' },
+    });
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).not.toHaveBeenCalled();
+    expect(client.getDirectoryListing).toHaveBeenCalledWith('/', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(client.getFileMetadata).not.toHaveBeenCalled();
+    expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
+    expect(await getFileRecord('/legacy.org')).toMatchObject({
+      contents: '* Previously synchronized\n',
+    });
+    expect(await getListingRecord('/')).toMatchObject({
+      listing: [{ path: '/legacy.org', isDirectory: false }],
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
+      'file contents were not rechecked'
+    );
+  });
+
   test('skips discovery and per-file checks when the GitLab branch head is unchanged', async () => {
     const client = {
       type: 'GitLab',
@@ -404,7 +465,11 @@ describe('keep all Org files synchronized', () => {
       getFileContentsAndMetadata: jest.fn(),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     enableAutomaticSync(store);
 
     await store.dispatch(syncAllOrgFiles());
@@ -425,7 +490,7 @@ describe('keep all Org files synchronized', () => {
         complete: true,
         changes: [{ path: '/notes/changed.org', deleted: false }],
       }),
-      getDirectoryListing: jest.fn(),
+      getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
       getMoreDirectoryListing: jest.fn(),
       getFileMetadata: jest.fn(),
       getFileContentsAndMetadata: jest.fn().mockResolvedValue({
@@ -435,7 +500,11 @@ describe('keep all Org files synchronized', () => {
       }),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     enableAutomaticSync(store);
 
     await store.dispatch(syncAllOrgFiles());
@@ -443,13 +512,65 @@ describe('keep all Org files synchronized', () => {
     expect(client.getRepositoryChanges).toHaveBeenCalledWith('head-1', 'head-2', {
       signal: expect.any(AbortSignal),
     });
-    expect(client.getDirectoryListing).not.toHaveBeenCalled();
+    expect(client.getDirectoryListing.mock.calls.map(([path]) => path)).toEqual(['/', '/notes']);
+    expect(await getListingRecord('/')).toMatchObject({ listing: [] });
+    expect(await getListingRecord('/notes')).toMatchObject({ listing: [] });
     expect(client.getFileContentsAndMetadata).toHaveBeenCalledTimes(1);
     expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/notes/changed.org', {
       signal: expect.any(AbortSignal),
     });
     expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-2' });
     expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('complete');
+  });
+
+  test('saves traversed folder listings so synchronized files can be browsed offline', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn((path) =>
+        Promise.resolve(
+          path === '/'
+            ? listing([{ path: '/notes', isDirectory: true }])
+            : path === '/notes'
+            ? listing([{ path: '/notes/deep', isDirectory: true }])
+            : listing([{ path: '/notes/deep/offline.org', isDirectory: false }])
+        )
+      ),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Available offline\n',
+        lastModifiedAt: '2026-01-01T00:00:00.000Z',
+        remoteValidator: 'file-commit-1',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(await getListingRecord('/')).toMatchObject({
+      listing: [{ path: '/notes', isDirectory: true }],
+    });
+    expect(await getListingRecord('/notes')).toMatchObject({
+      listing: [{ path: '/notes/deep', isDirectory: true }],
+    });
+    expect(await getListingRecord('/notes/deep')).toMatchObject({
+      listing: [{ path: '/notes/deep/offline.org', isDirectory: false }],
+    });
+
+    store.dispatch(setIsOnline(false));
+    await store.dispatch(loadDirectoryListing('/'));
+    await store.dispatch(loadDirectoryListing('/notes'));
+    await store.dispatch(loadDirectoryListing('/notes/deep'));
+
+    const offlineListing = store.getState().syncBackend.get('currentFileBrowserDirectoryListing');
+    expect(offlineListing.getIn(['offline', 'savedAt'])).toBeTruthy();
+    expect(offlineListing.getIn(['offline', 'availablePaths']).has('/notes/deep/offline.org')).toBe(
+      true
+    );
   });
 
   test('keeps a dirty file and does not advance the checkpoint after a remote conflict', async () => {
@@ -461,13 +582,17 @@ describe('keep all Org files synchronized', () => {
         complete: true,
         changes: [{ path: '/notes/dirty.org', deleted: false }],
       }),
-      getDirectoryListing: jest.fn(),
+      getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
       getMoreDirectoryListing: jest.fn(),
       getFileMetadata: jest.fn(),
       getFileContentsAndMetadata: jest.fn(),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     await putFileRecord({
       path: '/notes/dirty.org',
       contents: '* Local edit\n',
@@ -506,7 +631,7 @@ describe('keep all Org files synchronized', () => {
         complete: true,
         changes: [{ path: '/notes/changed.org', deleted: false }],
       }),
-      getDirectoryListing: jest.fn(),
+      getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
       getMoreDirectoryListing: jest.fn(),
       getFileMetadata: jest.fn(),
       getFileContentsAndMetadata: jest.fn().mockResolvedValue({
@@ -516,7 +641,11 @@ describe('keep all Org files synchronized', () => {
       }),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     enableAutomaticSync(store);
 
     await store.dispatch(syncAllOrgFiles());
@@ -547,7 +676,11 @@ describe('keep all Org files synchronized', () => {
       }),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     enableAutomaticSync(store);
 
     await store.dispatch(syncAllOrgFiles());
@@ -579,7 +712,11 @@ describe('keep all Org files synchronized', () => {
       }),
     };
     const store = createStoreWithClient(client);
-    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      offlineListingCacheVersion: 1,
+    });
     enableAutomaticSync(store);
 
     await store.dispatch(syncAllOrgFiles());

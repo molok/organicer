@@ -161,7 +161,7 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => compareRequests).toBe(1);
   await expect.poll(() => contentRequests).toBe(2);
-  expect(treeRequests).toBe(1);
+  expect(treeRequests).toBe(2);
   expect(metadataRequests).toBe(1);
   await expect(page.getByTestId('sync-all-org-files-status')).toContainText('updated 1');
 

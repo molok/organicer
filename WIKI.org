@@ -828,7 +828,11 @@ recursive directory discovery and per-file validators. A changed or incomplete
 scan never overwrites a dirty local copy. Remote changes to dirty paths remain
 unresolved and hold the GitLab checkpoint back; local-only edits remain
 pending push. Clean cached files deleted remotely may be evicted, but dirty or
-currently open copies are retained and reported for attention.
+currently open copies are retained and reported for attention. Every complete
+folder listing visited by the all-file scan is cached too; incremental GitLab
+changes refresh the affected folders and their ancestors for offline browsing.
+Older GitLab checkpoints trigger a one-time directory-only pass to backfill
+these listings without rechecking cached file contents.
 
 ***** Consequences
 

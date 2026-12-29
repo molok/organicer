@@ -6,13 +6,19 @@ import {
 import { deleteFileRecordIfClean, getAllFileRecords } from '../util/file_store';
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { plainRemoteValidator } from '../util/remote_file_validator';
-import { discoverOrgFiles, indexOrgFile, ORG_FILE_INDEX_WORKERS } from './search';
+import {
+  cacheOfflineDirectoryListings,
+  discoverOrgFiles,
+  indexOrgFile,
+  ORG_FILE_INDEX_WORKERS,
+} from './search';
 import { setSyncAllOrgFilesStatus } from './base';
 
 let activeOrgSyncRun = 0;
 let activeOrgSyncPromise = null;
 let activeOrgSyncClient = null;
 let activeOrgSyncAbortController = null;
+const OFFLINE_LISTING_CACHE_VERSION = 1;
 
 const getDirtyOrgPaths = async (getState) => {
   const paths = new Set();
@@ -31,6 +37,20 @@ const getDirtyOrgPaths = async (getState) => {
 };
 
 const isOrgFilePath = (path) => /\.org$/i.test(path || '');
+
+const getAffectedDirectoryPaths = (paths, client) => {
+  const rootPath = client.type === 'Dropbox' ? '' : '/';
+  const directories = new Set([rootPath]);
+  paths.forEach((path) => {
+    let directory = path.replace(/\/[^/]*$/, '') || rootPath;
+    while (directory !== rootPath) {
+      directories.add(directory);
+      directory = directory.replace(/\/[^/]*$/, '') || rootPath;
+    }
+    directories.add(rootPath);
+  });
+  return Array.from(directories).sort((a, b) => a.length - b.length);
+};
 
 const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) => {
   const isCurrentRun = () =>
@@ -81,6 +101,8 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   let snapshot = null;
   let checkpoint = null;
   let fullScan = true;
+  let listingCacheBackfill = false;
+  let listingOnlyBackfill = false;
   let changes = [];
   let issueCount = 0;
   let issues = [];
@@ -121,7 +143,11 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
 
     if (snapshot) {
       checkpoint = getOrgSyncCheckpoint(client);
-      if (checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha === snapshot.sha) {
+      listingCacheBackfill =
+        !!checkpoint && checkpoint.offlineListingCacheVersion !== OFFLINE_LISTING_CACHE_VERSION;
+      const sameCheckpoint =
+        checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha === snapshot.sha;
+      if (sameCheckpoint && !listingCacheBackfill) {
         const dirtyPaths = await getDirtyOrgPaths(getState);
         if (!isCurrentRun()) return;
         updateStatus({
@@ -146,7 +172,12 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         return;
       }
 
-      if (checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha) {
+      if (listingCacheBackfill) {
+        listingOnlyBackfill = !!sameCheckpoint;
+        if (!listingOnlyBackfill) {
+          fallbackMessage = 'Folder listings are being refreshed during a full scan.';
+        }
+      } else if (checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha) {
         try {
           const comparison = await retryOnTooManyRequests(
             () => client.getRepositoryChanges(checkpoint.sha, snapshot.sha, { signal }),
@@ -181,7 +212,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   let paths = [];
   if (fullScan) {
     updateStatus({ status: 'running', stage: 'discovering', completed, total });
-    const discovery = await discoverOrgFiles(client, isCurrentRun, retryOptions, '/');
+    const discovery = await discoverOrgFiles(client, isCurrentRun, retryOptions, '/', {
+      saveListings: true,
+    });
     if (!isCurrentRun()) return;
     paths = discovery.paths;
     issueCount += discovery.issues.length;
@@ -195,7 +228,19 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   const deletedPaths = fullScan
     ? []
     : Array.from(new Set(changes.filter((change) => change.deleted).map((change) => change.path)));
-  total = paths.length + deletedPaths.length;
+  if (!fullScan && paths.length + deletedPaths.length) {
+    const listingSync = await cacheOfflineDirectoryListings(
+      client,
+      getAffectedDirectoryPaths(paths.concat(deletedPaths), client),
+      isCurrentRun,
+      retryOptions
+    );
+    if (!isCurrentRun()) return;
+    issueCount += listingSync.issues.length;
+    issues = issues.concat(listingSync.issues);
+  }
+  const pathsToIndex = listingOnlyBackfill ? [] : paths;
+  total = pathsToIndex.length + deletedPaths.length;
   updateStatus({
     status: 'running',
     stage: 'indexing',
@@ -247,7 +292,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     }
   };
 
-  if (fullScan && issueCount === 0) {
+  if (fullScan && !listingOnlyBackfill && issueCount === 0) {
     const remotePaths = new Set(paths);
     const namespace = client.binaryCacheNamespace;
     const stalePaths = new Set(
@@ -300,7 +345,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   let nextPathIndex = 0;
   const worker = async () => {
     while (isCurrentRun()) {
-      const path = paths[nextPathIndex];
+      const path = pathsToIndex[nextPathIndex];
       nextPathIndex += 1;
       if (!path) return;
       try {
@@ -339,7 +384,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(ORG_FILE_INDEX_WORKERS, paths.length) }, () => worker())
+    Array.from({ length: Math.min(ORG_FILE_INDEX_WORKERS, pathsToIndex.length) }, () => worker())
   );
   if (!isCurrentRun()) return;
 
@@ -356,6 +401,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           branch: snapshot.branch,
           sha: snapshot.sha,
           completedAt: new Date().toISOString(),
+          offlineListingCacheVersion: OFFLINE_LISTING_CACHE_VERSION,
         });
         if (!checkpointSaved) {
           issueCount += 1;
@@ -378,9 +424,15 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   const dirtyPaths = await getDirtyOrgPaths(getState);
   if (!isCurrentRun()) return;
 
-  const checkedCount = fullScan ? paths.length : paths.length + deletedPaths.length;
+  const checkedCount = listingOnlyBackfill
+    ? 0
+    : fullScan
+    ? paths.length
+    : paths.length + deletedPaths.length;
   let status = 'complete';
-  let message = `Checked ${checkedCount} remote Org file(s); updated ${downloadedCount}.`;
+  let message = listingOnlyBackfill
+    ? 'Saved folder listings for offline browsing; file contents were not rechecked.'
+    : `Checked ${checkedCount} remote Org file(s); updated ${downloadedCount}.`;
   if (conflictPaths.length || issueCount) {
     status = 'attention';
     message = `Synchronization needs attention: ${conflictPaths.length} local/remote conflict(s), ${issueCount} issue(s).`;
@@ -390,7 +442,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     if (snapshot && !checkpointSaved) {
       message += ' The GitLab checkpoint was not advanced.';
     }
-  } else if (!downloadedCount && !removedCount) {
+  } else if (!downloadedCount && !removedCount && !listingOnlyBackfill) {
     status = 'up-to-date';
     message = 'All remote Org files are up to date.';
   }
