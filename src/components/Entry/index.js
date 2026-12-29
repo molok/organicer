@@ -26,6 +26,7 @@ import * as syncBackendActions from '../../actions/sync_backend';
 import * as orgActions from '../../actions/org';
 import * as baseActions from '../../actions/base';
 import { loadTheme } from '../../lib/color';
+import { normalizeOrgFontSize } from '../../util/org_font_size';
 
 class Entry extends PureComponent {
   constructor(props) {
@@ -164,12 +165,11 @@ class Entry extends PureComponent {
     const shouldRedirectToCapturePath = pendingCapturePath && pendingCapturePath !== pathname;
 
     const className = classNames('App entry-container', {
-      'entry-container--large-font': fontSize === 'Large',
       [`app--${visualStyle.toLowerCase()}`]: true,
     });
 
     return (
-      <div className={className}>
+      <div className={className} style={{ fontSize: `${normalizeOrgFontSize(fontSize)}px` }}>
         <SyncProgressIndicator
           status={syncAllOrgFilesStatus}
           isLoadingActivity={this.props.isLoadingActivity}

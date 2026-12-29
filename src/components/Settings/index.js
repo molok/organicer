@@ -32,6 +32,11 @@ import {
   normalizeOrgSyncFolderScope,
   orgSyncFolderScopeFingerprint,
 } from '../../util/org_sync_folder_scope';
+import {
+  MAX_ORG_FONT_SIZE,
+  MIN_ORG_FONT_SIZE,
+  normalizeOrgFontSize,
+} from '../../util/org_font_size';
 
 const Settings = ({
   fontSize,
@@ -94,7 +99,7 @@ const Settings = ({
 
   const handleFileSettingsClick = () => base.pushModalPage('file_settings_editor');
 
-  const handleFontSizeChange = (newFontSize) => base.setFontSize(newFontSize);
+  const handleFontSizeChange = (event) => base.setFontSize(Number(event.target.value));
 
   const handleColorSchemeClick = (colorScheme) => base.setColorScheme(colorScheme);
 
@@ -203,13 +208,34 @@ const Settings = ({
         />
       </div>
 
-      <div className="setting-container">
-        <div className="setting-label">Font size</div>
-        <TabButtons
-          buttons={['Regular', 'Large']}
-          selectedButton={fontSize}
-          onSelect={handleFontSizeChange}
-        />
+      <div
+        className="setting-container setting-container--font-size"
+        data-testid="setting-font-size"
+      >
+        <label className="setting-label" htmlFor="org-font-size">
+          Org text size
+        </label>
+        <div className="font-size-setting-control">
+          <input
+            id="org-font-size"
+            className="font-size-setting-control__slider"
+            data-testid="org-font-size-slider"
+            type="range"
+            min={MIN_ORG_FONT_SIZE}
+            max={MAX_ORG_FONT_SIZE}
+            step="1"
+            value={fontSize}
+            onChange={handleFontSizeChange}
+            aria-valuetext={`${fontSize} pixels`}
+          />
+          <output
+            className="font-size-setting-control__value"
+            htmlFor="org-font-size"
+            data-testid="org-font-size-value"
+          >
+            {fontSize} px
+          </output>
+        </div>
       </div>
 
       <div className="setting-container">
@@ -663,7 +689,7 @@ const mapStateToProps = (state) => {
   // `util/settings_persister.js::persistableFields`.
   const agendaStartOnWeekday = state.base.get('agendaStartOnWeekday');
   return {
-    fontSize: state.base.get('fontSize') || 'Regular',
+    fontSize: normalizeOrgFontSize(state.base.get('fontSize')),
     bulletStyle: state.base.get('bulletStyle'),
     shouldTapTodoToAdvance: state.base.get('shouldTapTodoToAdvance'),
     editorDescriptionHeightValue: state.base.get('editorDescriptionHeightValue') || 8,

@@ -8,6 +8,8 @@
 This header has some description text and a couple subheaders. Look through the next few top level headers to learn more about organice.
 ** This is a subheader
 ** This is a subheader too!
+* Adjust Org text size
+After signing in, open [[/settings][Settings]] and move the Org text size slider. It changes in 1 px increments from 12 to 32 px, with 15 px as the default. The chosen size is saved with your preferences and stays after reloading the app.
 * Actions
 ** Editing headers
 When you select a header, the "header action drawer" appears. The first two icons in this drawer edit the header and description respectively. Try editing this header.

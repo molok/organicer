@@ -598,6 +598,9 @@ For some customizations, organice exposes a mobile friendly user
 interface. Please find them in the 'settings' view (cogs icon in the
 header on the right).
 
+The =Org text size= slider adjusts Org text from 12 to 32 px in 1 px
+increments. It defaults to 15 px.
+
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-settings.png]]
 
 ** Manage the local image cache

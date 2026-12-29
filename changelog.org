@@ -36,6 +36,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - The file-browser navigation now uses an icon instead of a text label, leaving more room for the open Org file's title.
 *** Remove the Help shortcut from the top bar
     - The Help icon no longer takes up space beside the file and navigation controls.
+*** Configure Org text size in Settings
+    - A slider adjusts the Org text from 12 to 32 px in 1 px increments; the default remains 15 px.
 ** Fixed
 *** Clarify GitLab directory failures without an HTTP response
     - The File Browser now logs transient GitLab connection failures as unavailable responses and shows a saved listing when one exists.

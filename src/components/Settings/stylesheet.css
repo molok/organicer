@@ -26,6 +26,32 @@
   max-width: calc(100% - 90px);
 }
 
+.setting-container--font-size .setting-label {
+  flex: 1;
+  max-width: none;
+}
+
+.font-size-setting-control {
+  display: flex;
+  align-items: center;
+  flex: 0 1 280px;
+  gap: 10px;
+  min-width: 150px;
+}
+
+.font-size-setting-control__slider {
+  accent-color: var(--blue);
+  flex: 1;
+  min-width: 0;
+}
+
+.font-size-setting-control__value {
+  color: var(--base0);
+  font-variant-numeric: tabular-nums;
+  min-width: 4em;
+  text-align: right;
+}
+
 .setting-container--vertical .setting-label {
   margin-bottom: 10px;
 }
@@ -119,6 +145,20 @@
 
 .notification-digest-time-textfield {
   width: auto;
+}
+
+@media (max-width: 480px) {
+  .setting-container--font-size {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .font-size-setting-control {
+    flex: 1 1 auto;
+    max-width: 320px;
+    width: 100%;
+  }
 }
 
 .storage-diagnostics__list {

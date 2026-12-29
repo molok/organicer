@@ -382,6 +382,30 @@ test.describe('WebDAV Mock Tests', () => {
         page.getByTestId('setting-header-swipe-actions').locator('.switch__grabber')
       ).toHaveCSS('width', '42px');
     });
+
+    test('configures and persists an exact Org text size', async ({ page }) => {
+      await signInViaLocalStorage(page);
+      await page.click('a[href="/settings"]');
+
+      const slider = page.getByTestId('org-font-size-slider');
+      const sizeValue = page.getByTestId('org-font-size-value');
+      await expect(slider).toHaveValue('15');
+      await expect(sizeValue).toHaveText('15 px');
+      await expect(page.locator('.entry-container')).toHaveCSS('font-size', '15px');
+
+      await slider.focus();
+      await slider.press('ArrowRight');
+      await slider.press('ArrowRight');
+
+      await expect(slider).toHaveValue('17');
+      await expect(sizeValue).toHaveText('17 px');
+      await expect(page.locator('.entry-container')).toHaveCSS('font-size', '17px');
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('fontSize'))).toBe('17');
+
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.getByTestId('org-font-size-slider')).toHaveValue('17');
+      await expect(page.locator('.entry-container')).toHaveCSS('font-size', '17px');
+    });
   });
 
   test.describe('File Operations', () => {
