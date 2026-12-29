@@ -44,9 +44,11 @@ test('shows the remote modification date for a clean file', () => {
   const { getByTestId } = renderHeaderBar({ isDirty: false, lastModifiedAt: remoteDate });
 
   expect(getByTestId('header-file-modified-at').textContent).toBe(
-    `Modified: ${format(new Date(remoteDate), 'PP')}`
+    `Modified: ${format(new Date(remoteDate), 'yyyy-MM-dd HH:mm')}`
   );
-  expect(getByTestId('header-file-modified-at').title).toBe(format(new Date(remoteDate), 'PPpp'));
+  expect(getByTestId('header-file-modified-at').title).toBe(
+    format(new Date(remoteDate), 'yyyy-MM-dd HH:mm')
+  );
 });
 
 test('shows the local edit date instead of the remote date for a dirty file', () => {
@@ -59,7 +61,7 @@ test('shows the local edit date instead of the remote date for a dirty file', ()
   });
 
   expect(getByTestId('header-file-modified-at').textContent).toBe(
-    `Local edit: ${format(new Date(localDate), 'PP')}`
+    `Local edit: ${format(new Date(localDate), 'yyyy-MM-dd HH:mm')}`
   );
 });
 

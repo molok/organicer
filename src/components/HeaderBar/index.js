@@ -232,13 +232,15 @@ class HeaderBar extends PureComponent {
       return null;
     }
 
+    const formattedDate = format(date, 'yyyy-MM-dd HH:mm');
+
     return (
       <span
         className="header-bar__last-modified"
-        title={format(date, 'PPpp')}
+        title={formattedDate}
         data-testid="header-file-modified-at"
       >
-        {isDirty ? 'Local edit' : 'Modified'}: {format(date, 'PP')}
+        {isDirty ? 'Local edit' : 'Modified'}: {formattedDate}
       </span>
     );
   }

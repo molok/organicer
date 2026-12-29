@@ -195,4 +195,17 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
   await page.goto('/file/notes.org');
   await expect(page.locator('.title-line-text')).toContainText('Updated from GitLab');
   await expect(page.locator('.header-bar__last-modified')).toContainText('Modified:');
+  const titleLayout = await page.locator('.header-bar__title').evaluate((title) => {
+    const titleText = title.querySelector('.header-bar__title-text');
+    const modifiedAt = title.querySelector('.header-bar__last-modified');
+    return {
+      titleWidth: title.getBoundingClientRect().width,
+      headerWidth: title.parentElement.getBoundingClientRect().width,
+      titleWhiteSpace: window.getComputedStyle(titleText).whiteSpace,
+      modifiedAtWhiteSpace: window.getComputedStyle(modifiedAt).whiteSpace,
+    };
+  });
+  expect(titleLayout.titleWidth).toBeGreaterThan(titleLayout.headerWidth * 0.6);
+  expect(titleLayout.titleWhiteSpace).toBe('nowrap');
+  expect(titleLayout.modifiedAtWhiteSpace).toBe('nowrap');
 });
