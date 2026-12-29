@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, createStore } from 'redux';
 import thunk from 'redux-thunk';
@@ -23,6 +23,7 @@ const renderHeaderBar = ({
   isAuthenticated = false,
   hasUndo = false,
   hasRedo = false,
+  selectedHeaderId = null,
   pathname = '/file/notes/a.org',
 }) => {
   const path = '/notes/a.org';
@@ -30,23 +31,28 @@ const renderHeaderBar = ({
   const state = readInitialState();
   state.base = state.base.set('shouldShowTitleInOrgFile', true);
   state.syncBackend = state.syncBackend.set('isAuthenticated', isAuthenticated);
-  state.org.present = state.org.present.set('path', path).set(
-    'files',
-    Map({
-      [path]: Map({ isDirty, lastModifiedAt, localModifiedAt }),
-    })
-  );
+  state.org.present = state.org.present
+    .set('path', path)
+    .set(
+      'files',
+      Map({
+        [path]: Map({ isDirty, lastModifiedAt, localModifiedAt }),
+      })
+    )
+    .set('selectedHeaderId', selectedHeaderId);
   state.org.past = hasUndo ? [state.org.present] : [];
   state.org.future = hasRedo ? [state.org.present] : [];
   const store = createStore(rootReducer, state, applyMiddleware(thunk));
 
-  return render(
+  const rendered = render(
     <MemoryRouter initialEntries={[pathname]}>
       <Provider store={store}>
         <HeaderBar />
       </Provider>
     </MemoryRouter>
   );
+
+  return { ...rendered, store };
 };
 
 test('shows the remote modification date for a clean file', () => {
@@ -100,6 +106,15 @@ test('centers the current directory name separately from the back button', () =>
   expect(
     container.querySelector('.header-bar').classList.contains('header-bar--file-browser')
   ).toBe(true);
+});
+
+test('keeps the open file title static instead of using it to clear header selection', () => {
+  const { getByTestId, store } = renderHeaderBar({ selectedHeaderId: 'selected-header' });
+  const fileTitle = getByTestId('header-file-title');
+
+  expect(fileTitle.classList.contains('header-bar__title--static')).toBe(true);
+  fireEvent.click(fileTitle);
+  expect(store.getState().org.present.get('selectedHeaderId')).toBe('selected-header');
 });
 
 test('labels the root file-browser directory as Files', () => {

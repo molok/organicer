@@ -282,8 +282,8 @@ body,
 }
 
 .App.app--modern:not(.landing-page) .header-bar {
-  min-height: 42px;
-  height: auto;
+  min-height: 60px;
+  height: 60px;
   padding: 8px 14px;
 }
 

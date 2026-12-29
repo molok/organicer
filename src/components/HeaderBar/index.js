@@ -70,7 +70,7 @@ class HeaderBar extends PureComponent {
         onClick={() => {
           window.history.back();
         }}
-        className="header-bar__back-button header-bar__file-browser-back-button"
+        className="header-bar__back-button header-bar__icon-back-button"
         aria-label="Back"
         title="Back"
         data-testid="header-file-browser-back"
@@ -97,9 +97,10 @@ class HeaderBar extends PureComponent {
       <Link
         to={`/files${directoryPath}`}
         onClick={this.handleBackClick}
-        className="header-bar__back-button"
+        className="header-bar__back-button header-bar__icon-back-button"
         aria-label="File browser"
         title="File browser"
+        data-testid="header-org-file-browser-back"
       >
         <i className="fas fa-folder-open" aria-hidden="true" />
       </Link>
@@ -139,10 +140,15 @@ class HeaderBar extends PureComponent {
 
   renderSettingsSubPageBackButton() {
     return (
-      <div className="header-bar__back-button" onClick={this.handleBackClick}>
+      <button
+        type="button"
+        className="header-bar__back-button"
+        onClick={this.handleBackClick}
+        aria-label="Back to Settings"
+      >
         <i className="fas fa-chevron-left" />
         <span className="header-bar__back-button__directory-path">Settings</span>
-      </div>
+      </button>
     );
   }
 
@@ -184,8 +190,20 @@ class HeaderBar extends PureComponent {
   }
 
   renderTitle() {
-    const titleContainerWithText = (text, showLastModified = false) => (
-      <div className="header-bar__title" onClick={this.handleHeaderBarTitleClick}>
+    const titleContainerWithText = (
+      text,
+      showLastModified = false,
+      isInteractive = false,
+      testId
+    ) => (
+      <div
+        className={classNames('header-bar__title', {
+          'header-bar__title--interactive': isInteractive,
+          'header-bar__title--static': !isInteractive,
+        })}
+        onClick={isInteractive ? this.handleHeaderBarTitleClick : undefined}
+        data-testid={testId}
+      >
         <span className="header-bar__title-text">{text}</span>
         {showLastModified && this.renderLastModified()}
       </div>
@@ -203,13 +221,13 @@ class HeaderBar extends PureComponent {
       case 'file_settings_editor':
         return titleContainerWithText('Files');
       case 'sample':
-        return titleContainerWithText('Sample');
+        return titleContainerWithText('Sample', false, true);
       default:
     }
 
     switch (this.getPathRoot()) {
       case 'sample':
-        return titleContainerWithText('Sample');
+        return titleContainerWithText('Sample', false, true);
       case 'sign_in':
         return titleContainerWithText('Sign in');
       case 'files':
@@ -228,7 +246,9 @@ class HeaderBar extends PureComponent {
 
     return titleContainerWithText(
       this.props.shouldShowTitleInOrgFile ? this.getFilename() : '',
-      this.props.visualStyle === 'Modern' && this.getPathRoot() === 'file'
+      this.props.visualStyle === 'Modern' && this.getPathRoot() === 'file',
+      false,
+      this.getPathRoot() === 'file' ? 'header-file-title' : undefined
     );
   }
 
@@ -295,27 +315,36 @@ class HeaderBar extends PureComponent {
 
     if (!!activeModalPage) {
       return (
-        <div className="header-bar__actions" onClick={this.handleModalPageDoneClick}>
+        <button
+          type="button"
+          className="header-bar__actions header-bar__actions--done"
+          onClick={this.handleModalPageDoneClick}
+        >
           Done
-        </div>
+        </button>
       );
     } else if (this.getPathRoot() !== 'settings') {
-      const undoIconClassName = classNames('fas fa-undo header-bar__actions__item', {
-        'header-bar__actions__item--disabled': !isUndoEnabled,
-      });
-      const redoIconClassName = classNames('fas fa-redo header-bar__actions__item', {
-        'header-bar__actions__item--disabled': !isRedoEnabled,
-      });
+      const undoIconClassName = classNames(
+        'fas fa-undo header-bar__actions__item header-bar__actions__item--button',
+        { 'header-bar__actions__item--disabled': !isUndoEnabled }
+      );
+      const redoIconClassName = classNames(
+        'fas fa-redo header-bar__actions__item header-bar__actions__item--button',
+        { 'header-bar__actions__item--disabled': !isRedoEnabled }
+      );
 
       const settingsIconClassName = classNames('fas fa-cogs header-bar__actions__item');
 
       return (
         <div className="header-bar__actions">
           {!isAuthenticated && this.getPathRoot() !== 'sign_in' && (
-            <Link to="/sign_in">
-              <div className="header-bar__actions__item" title="Sign in">
-                Sign in
-              </div>
+            <Link
+              to="/sign_in"
+              className="header-bar__actions__item"
+              title="Sign in"
+              aria-label="Sign in"
+            >
+              Sign in
             </Link>
           )}
 
@@ -332,26 +361,44 @@ class HeaderBar extends PureComponent {
             (isUndoEnabled || isRedoEnabled) && (
               <Fragment>
                 {isUndoEnabled && (
-                  <i className={undoIconClassName} onClick={this.handleUndoClick} title="Undo" />
+                  <button
+                    type="button"
+                    className={undoIconClassName}
+                    onClick={this.handleUndoClick}
+                    title="Undo"
+                    aria-label="Undo"
+                  />
                 )}
                 {isRedoEnabled && (
-                  <i className={redoIconClassName} onClick={this.handleRedoClick} title="Redo" />
+                  <button
+                    type="button"
+                    className={redoIconClassName}
+                    onClick={this.handleRedoClick}
+                    title="Redo"
+                    aria-label="Redo"
+                  />
                 )}
               </Fragment>
             )}
 
           {isAuthenticated && (
-            <div>
+            <div className="header-bar__actions__group">
               {hasUnseenChangelog && (
-                <i
-                  className="changelog-icon--has-unseen-changelog header-bar__actions__item fas fa-gift"
+                <button
+                  type="button"
+                  className="changelog-icon--has-unseen-changelog header-bar__actions__item header-bar__actions__item--button fas fa-gift"
                   onClick={this.handleChangelogClick}
                   title="Changelog"
+                  aria-label="Changelog"
                 />
               )}
-              <Link to="/settings" onClick={this.handleSettingsClick}>
-                <i className={settingsIconClassName} title="Settings" />
-              </Link>
+              <Link
+                to="/settings"
+                onClick={this.handleSettingsClick}
+                className={settingsIconClassName}
+                title="Settings"
+                aria-label="Settings"
+              />
             </div>
           )}
         </div>

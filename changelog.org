@@ -73,6 +73,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - A GitLab 400 response is treated as a failed request, not as expired authentication. When a refresh token is rejected, organice preserves the OAuth state while reauthorization starts instead of clearing it during the redirect. Actual 401 responses and expired Dropbox tokens still trigger sign-out.
 *** File browser handles identical-content GitLab files
     - GitLab can return the same blob ID for files at different paths. The file browser now uses each path as the row key, avoiding duplicate-key warnings.
+*** Provide usable hit targets in the top bar
+    - Settings and File Browser use the same top-bar height; back and icon controls have at least 44 px hit areas, and header titles stay centered while using the available width. The open Org file name no longer clears the selected heading when tapped.
 *** Keep synchronized Org folders browsable offline
     - The all-Org sync setting now saves each visited folder listing along with file contents, so cached Org files can be reached from the File Browser without a network connection. Existing GitLab checkpoints get a one-time listing backfill without rechecking file contents.
 *** Backfill modification dates for cached GitLab files

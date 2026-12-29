@@ -2,12 +2,13 @@
 
 .header-bar {
   background-color: var(--base2);
-  height: 30px;
-  min-height: 30px;
-  padding: 10px;
+  box-sizing: border-box;
+  height: 60px;
+  min-height: 60px;
+  padding: 8px 10px;
 
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr) minmax(max-content, 1fr);
   grid-template-areas: 'back title actions';
   align-items: center;
 
@@ -18,7 +19,7 @@
 }
 
 .header-bar--with-logo {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr) minmax(max-content, 1fr);
 }
 
 .header-bar--file-browser {
@@ -50,13 +51,29 @@
   grid-area: title;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: default;
+}
+
+.header-bar__title--interactive {
   cursor: pointer;
 }
 
 .header-bar__back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
   max-width: min(30vw, 12em);
   color: var(--base01);
   text-decoration: none;
+  background: transparent;
+  border: 0;
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
 
   text-overflow: ellipsis;
   overflow: hidden;
@@ -64,16 +81,16 @@
   grid-area: back;
 }
 
-.header-bar__file-browser-back-button {
+.header-bar__icon-back-button {
   display: flex;
   align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   appearance: none;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
   line-height: 1;
-  cursor: pointer;
 }
 
 .header-bar__back-button__directory-path {
@@ -84,28 +101,64 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  cursor: pointer;
+  gap: 0.25em;
+  cursor: default;
 
   color: var(--base01);
   grid-area: actions;
 }
 
+.header-bar__actions--done {
+  justify-self: end;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.header-bar__actions__group {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
 .header-bar__actions__item {
   color: var(--base01);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  font-size: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
 
-  margin-left: 0.5em;
+.header-bar__actions__item--button {
+  background: transparent;
+  border: 0;
+  appearance: none;
 }
 
 .header-bar__actions__item--disabled {
   opacity: 0.5;
 }
 
-.App.app--modern .header-bar__back-button__directory-path {
-  margin-left: 0.4em;
+.header-bar__back-button:focus-visible,
+.header-bar__actions__item:focus-visible,
+.header-bar__actions--done:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
 
-.App.app--modern .header-bar__actions {
-  gap: 0.25em;
+.App.app--modern .header-bar__back-button__directory-path {
+  margin-left: 0.4em;
 }
 
 .header-bar__title-text {

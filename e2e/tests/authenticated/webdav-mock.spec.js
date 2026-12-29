@@ -406,6 +406,111 @@ test.describe('WebDAV Mock Tests', () => {
       await expect(page.getByTestId('org-font-size-slider')).toHaveValue('17');
       await expect(page.locator('.entry-container')).toHaveCSS('font-size', '17px');
     });
+
+    test('gives top-bar back and Settings controls 44px hit targets', async ({ page }) => {
+      await signInViaLocalStorage(page);
+
+      const header = page.locator('.header-bar');
+      const fileBrowserBack = page.getByTestId('header-file-browser-back');
+      const fileBrowserBackBounds = await fileBrowserBack.boundingBox();
+      const fileBrowserBackIconBounds = await fileBrowserBack.locator('i').boundingBox();
+      const headerBounds = await header.boundingBox();
+      expect(headerBounds.height).toBe(60);
+      const settingsLink = page.locator('a[href="/settings"]');
+      const fileBrowserSettingsBounds = await settingsLink.boundingBox();
+      expect(fileBrowserBackBounds.width).toBe(44);
+      expect(fileBrowserBackBounds.height).toBe(44);
+      expect(fileBrowserSettingsBounds.width).toBeGreaterThanOrEqual(44);
+      expect(fileBrowserSettingsBounds.height).toBeGreaterThanOrEqual(44);
+      const fileBrowserTitleBounds = await page
+        .getByTestId('header-current-directory')
+        .boundingBox();
+      expect(
+        Math.abs(
+          headerBounds.x +
+            headerBounds.width / 2 -
+            (fileBrowserTitleBounds.x + fileBrowserTitleBounds.width / 2)
+        )
+      ).toBeLessThan(1);
+      expect(fileBrowserBackBounds.x - headerBounds.x).toBeCloseTo(
+        headerBounds.x +
+          headerBounds.width -
+          (fileBrowserSettingsBounds.x + fileBrowserSettingsBounds.width),
+        0
+      );
+
+      await settingsLink.click();
+      const backButton = page.getByTestId('header-file-browser-back');
+      const backBounds = await backButton.boundingBox();
+      expect(backBounds.width).toBeGreaterThanOrEqual(44);
+      expect(backBounds.height).toBeGreaterThanOrEqual(44);
+      const settingsHeaderBounds = await header.boundingBox();
+      const settingsTitleBounds = await page.locator('.header-bar__title').boundingBox();
+      expect(settingsHeaderBounds.height).toBe(60);
+      expect(settingsHeaderBounds.height).toBe(headerBounds.height);
+      expect(
+        Math.abs(
+          settingsHeaderBounds.x +
+            settingsHeaderBounds.width / 2 -
+            (settingsTitleBounds.x + settingsTitleBounds.width / 2)
+        )
+      ).toBeLessThan(1);
+
+      await backButton.click();
+      await expect(page.locator('.file-browser-container')).toBeVisible();
+      await page.getByText('test.org', { exact: true }).click();
+      await expect(page.locator('.org-file-container')).toBeVisible();
+      const orgFileBack = page.getByTestId('header-org-file-browser-back');
+      const orgFileBackBounds = await orgFileBack.boundingBox();
+      const orgFileBackIconBounds = await orgFileBack.locator('i').boundingBox();
+      expect(orgFileBackBounds.width).toBe(44);
+      expect(orgFileBackBounds.height).toBe(44);
+      expect(orgFileBackBounds.x).toBe(fileBrowserBackBounds.x);
+      expect(orgFileBackBounds.y).toBe(fileBrowserBackBounds.y);
+      expect(
+        Math.abs(
+          orgFileBackIconBounds.x +
+            orgFileBackIconBounds.width / 2 -
+            (fileBrowserBackIconBounds.x + fileBrowserBackIconBounds.width / 2)
+        )
+      ).toBeLessThan(1);
+    });
+
+    test('does not make the open file name a header-selection control', async ({ page }) => {
+      await signInViaLocalStorage(page);
+      await page.evaluate(() => localStorage.setItem('shouldShowTitleInOrgFile', 'true'));
+      await page.reload({ waitUntil: 'load' });
+      await page.click('text=test.org');
+      await expect(page.locator('.org-file-container')).toBeVisible();
+
+      const fileTitle = page.getByTestId('header-file-title');
+      await expect(fileTitle.locator('.header-bar__title-text')).toHaveText('test');
+      await expect(fileTitle).toHaveCSS('cursor', 'default');
+
+      await page.locator('.title-line-text', { hasText: 'Sample File' }).click();
+      const editTitleButton = page.getByTestId('modern-edit-title');
+      await expect(editTitleButton).not.toHaveClass(/btn--disabled/);
+      await fileTitle.click();
+      await expect(editTitleButton).not.toHaveClass(/btn--disabled/);
+    });
+
+    test('uses available header width for a long Org filename', async ({ page }) => {
+      const fileName = 'project-notes-for-the-comprehensive-quarterly-review';
+      webdavMock.addMockFile(`/${fileName}.org`, SAMPLE_ORG_CONTENT);
+      await signInViaLocalStorage(page);
+      await page.evaluate(() => localStorage.setItem('shouldShowTitleInOrgFile', 'true'));
+      await page.reload({ waitUntil: 'load' });
+      await page.getByText(`${fileName}.org`, { exact: true }).click();
+      await expect(page.locator('.org-file-container')).toBeVisible();
+
+      const titleText = page.getByTestId('header-file-title').locator('.header-bar__title-text');
+      await expect(titleText).toHaveText(fileName);
+      const titleMetrics = await titleText.evaluate((element) => ({
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+      }));
+      expect(titleMetrics.scrollWidth).toBeLessThanOrEqual(titleMetrics.clientWidth);
+    });
   });
 
   test.describe('File Operations', () => {
