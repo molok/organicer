@@ -69,7 +69,7 @@ const ActionDrawer = ({ org, files, syncBackend, path }) => {
 const mapStateToProps = (state) => {
   const path = state.syncBackend.get('currentPath');
   let files = state.syncBackend.getIn(['currentFileBrowserDirectoryListing', 'listing']);
-  files = files ? files.map((e) => e.get('id')).toJS() : [];
+  files = files ? files.map((e) => e.get('path')).toJS() : [];
   return {
     path,
     files,

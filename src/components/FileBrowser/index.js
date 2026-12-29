@@ -13,7 +13,7 @@ import { formatDistanceToNow, parseISO } from 'date-fns';
 
 import * as syncBackendActions from '../../actions/sync_backend';
 
-const FileBrowser = ({
+export const FileBrowserView = ({
   path,
   listing,
   hasMore,
@@ -99,7 +99,7 @@ const FileBrowser = ({
               <li
                 className="file-browser__file-list__element file-browser__file-list__element--unavailable"
                 title="Not available offline"
-                key={file.get('id')}
+                key={file.get('path')}
               >
                 <i className={iconClass} /> {file.get('name')}
                 {isDirectory ? '/' : ''}
@@ -109,7 +109,7 @@ const FileBrowser = ({
 
           if (file.get('isDirectory')) {
             return (
-              <Link to={`/files${file.get('path')}`} key={file.get('id')}>
+              <Link to={`/files${file.get('path')}`} key={file.get('path')}>
                 <li className="file-browser__file-list__element">
                   <i className={iconClass} /> {file.get('name')}/
                 </li>
@@ -117,7 +117,7 @@ const FileBrowser = ({
             );
           } else {
             return (
-              <Link to={`/file${file.get('path')}`} key={file.get('id')}>
+              <Link to={`/file${file.get('path')}`} key={file.get('path')}>
                 <li className="file-browser__file-list__element">
                   <i className={iconClass} /> {file.get('name')}
                 </li>
@@ -173,4 +173,4 @@ const mapDispatchToProps = (dispatch) => {
   };
 };
 
-export default connect(mapStateToProps, mapDispatchToProps)(FileBrowser);
+export default connect(mapStateToProps, mapDispatchToProps)(FileBrowserView);
