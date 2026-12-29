@@ -112,6 +112,33 @@ test.describe('WebDAV Mock Tests', () => {
     });
   });
 
+  test('shows underscores in file and folder names', async ({ page }) => {
+    webdavMock.addMockFile('/under_score.org', SAMPLE_ORG_CONTENT);
+    webdavMock.addMockFile('/folder_name/note.org', SAMPLE_ORG_CONTENT);
+
+    await signInViaLocalStorage(page);
+
+    const fileName = page
+      .locator('.file-browser__file-name')
+      .filter({ hasText: 'under_score.org' });
+    const folderRow = page
+      .locator('.file-browser__file-list__element')
+      .filter({ hasText: 'folder_name/' });
+    await expect(fileName).toHaveText('under_score.org');
+    await expect(folderRow).toBeVisible();
+
+    const fileLineHeight = await fileName.evaluate((element) => {
+      const style = window.getComputedStyle(element);
+      return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+    });
+    const folderLineHeight = await folderRow.evaluate((element) => {
+      const style = window.getComputedStyle(element);
+      return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+    });
+    expect(fileLineHeight).toBeGreaterThanOrEqual(1.2);
+    expect(folderLineHeight).toBeGreaterThanOrEqual(1.2);
+  });
+
   test('renders a relative image file link through WebDAV', async ({ page }) => {
     let imageRequests = 0;
     page.on('request', (request) => {
