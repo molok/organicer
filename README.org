@@ -1195,6 +1195,28 @@ GitLab client secret. Do not put a client secret in the browser build.
 You may also refer to [[https://docs.gitlab.com/ee/integration/oauth_provider.html#user-owned-applications][GitLab's documentation]] for more information
 regarding OAuth applications, if interested.
 
+**** Diagnose a local OAuth login
+
+To test the GitLab authorization-code flow independently of organice, stop
+the development server if it is using port 3000, then run:
+
+#+BEGIN_SRC shell
+yarn diagnose:gitlab-oauth --client-id YOUR_APPLICATION_ID
+#+END_SRC
+
+The script defaults to the local redirect URI =http://localhost:3000= and
+prints an authorization URL to open in a browser. The redirect URI must match
+one registered for the GitLab OAuth application. To use another local port,
+pass =--redirect-uri http://localhost:3001= and register that exact URI first.
+The script requires no client secret; use a public OAuth application with the
+=api= scope, like organice.
+
+It exchanges a fresh authorization code, then checks the token with a
+read-only request to =/api/v4/user=. It prints the HTTP status and OAuth
+=error= fields on failure, but never prints or stores authorization codes,
+access tokens, or refresh tokens. A successful run isolates the fresh
+authorization-code flow from any expired refresh token saved by the app.
+
 *** Forgejo
     :PROPERTIES:
     :CUSTOM_ID: forgejo

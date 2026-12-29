@@ -52,6 +52,7 @@
   },
   "scripts": {
     "start": "./bin/compile_search_parser.sh && parcel --host 0.0.0.0 --port ${PORT:-3000}",
+    "diagnose:gitlab-oauth": "node bin/gitlab_oauth_diagnostic.js",
     "clean": "rm -rf .parcel-cache",
     "compile-sass": "parcel build src/components/Landing/vendor_css/template.scss",
     "build": "./bin/compile_search_parser.sh && parcel build",

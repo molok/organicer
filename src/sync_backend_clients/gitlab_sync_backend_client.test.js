@@ -1,4 +1,4 @@
-/* global globalThis */
+/* global globalThis, process */
 import { fromJS } from 'immutable';
 import {
   ErrorInvalidGrant,
@@ -483,6 +483,44 @@ describe('createGitlabOAuth', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => jest.restoreAllMocks());
 
+  const makeTokenResponse = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  });
+
+  const runTokenRequest = async (state, status, body, beforeRequest = () => {}) => {
+    const previousFetch = globalThis.fetch;
+    const previousClientId = process.env.REACT_APP_GITLAB_CLIENT_ID;
+    process.env.REACT_APP_GITLAB_CLIENT_ID = 'test-gitlab-client-id';
+    localStorage.setItem(LOCALSTORAGE_STATE, JSON.stringify(state));
+    globalThis.fetch = jest.fn().mockResolvedValue(makeTokenResponse(status, body));
+
+    try {
+      const oauth = createGitlabOAuth();
+      beforeRequest(oauth);
+      let result;
+      try {
+        result = await oauth.getAccessToken();
+      } catch (error) {
+        result = error;
+      }
+      const [url, options] = globalThis.fetch.mock.calls[0];
+      return { oauth, url, options, result };
+    } finally {
+      if (previousFetch === undefined) {
+        delete globalThis.fetch;
+      } else {
+        globalThis.fetch = previousFetch;
+      }
+      if (previousClientId === undefined) {
+        delete process.env.REACT_APP_GITLAB_CLIENT_ID;
+      } else {
+        process.env.REACT_APP_GITLAB_CLIENT_ID = previousClientId;
+      }
+    }
+  };
+
   test('keeps reauthorization pending and starts it only once after invalid_grant', async () => {
     const oauth = createGitlabOAuth();
     const startAuthorization = jest
@@ -496,6 +534,70 @@ describe('createGitlabOAuth', () => {
 
     expect(oauth.isReauthorizationPending()).toBe(true);
     expect(startAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  test('sends the authorization-code grant with the configured origin and PKCE verifier', async () => {
+    const { url, options } = await runTokenRequest(
+      {
+        authorizationCode: 'test-authorization-code',
+        codeVerifier: 'test-pkce-verifier',
+      },
+      200,
+      {
+        access_token: 'test-access-token',
+        expires_in: 3600,
+        refresh_token: 'test-refresh-token',
+        scope: 'api',
+      }
+    );
+    const form = new URLSearchParams(options.body);
+
+    expect(url).toBe('https://gitlab.com/oauth/token');
+    expect(options.method).toBe('POST');
+    expect(form.get('grant_type')).toBe('authorization_code');
+    expect(form.get('code')).toBe('test-authorization-code');
+    expect(form.get('redirect_uri')).toBe(window.location.origin);
+    expect(form.get('client_id')).toBe('test-gitlab-client-id');
+    expect(form.get('code_verifier')).toBe('test-pkce-verifier');
+  });
+
+  test('sends the refresh-token grant when the saved access token has expired', async () => {
+    const { url, options } = await runTokenRequest(
+      {
+        authorizationCode: 'previous-authorization-code',
+        hasAuthCodeBeenExchangedForAccessToken: true,
+        accessToken: { value: 'expired-access-token', expiry: new Date(0).toString() },
+        refreshToken: { value: 'test-refresh-token' },
+      },
+      200,
+      {
+        access_token: 'new-access-token',
+        expires_in: 3600,
+        refresh_token: 'new-refresh-token',
+        scope: 'api',
+      }
+    );
+    const form = new URLSearchParams(options.body);
+
+    expect(url).toBe('https://gitlab.com/oauth/token');
+    expect(form.get('grant_type')).toBe('refresh_token');
+    expect(form.get('refresh_token')).toBe('test-refresh-token');
+    expect(form.get('client_id')).toBe('test-gitlab-client-id');
+  });
+
+  test('maps a 400 invalid_grant response to reauthorization', async () => {
+    const { oauth, result } = await runTokenRequest(
+      {
+        authorizationCode: 'test-authorization-code',
+        codeVerifier: 'test-pkce-verifier',
+      },
+      400,
+      { error: 'invalid_grant', error_description: 'The code or PKCE verifier is invalid.' },
+      (client) => jest.spyOn(client, 'fetchAuthorizationCode').mockResolvedValue(undefined)
+    );
+
+    expect(String(result)).toBe(String(new ErrorInvalidGrant()));
+    expect(oauth.isReauthorizationPending()).toBe(true);
   });
 
   test('uses the library unchanged, redirecting to the web origin, in the browser', () => {
