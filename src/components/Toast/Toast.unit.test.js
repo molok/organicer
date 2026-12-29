@@ -29,3 +29,9 @@ test('announces errors assertively', () => {
 
   expect(getByRole('alert').textContent).toContain('Could not sync notes.org');
 });
+
+test('stacks transient toasts above the persistent dirty status', () => {
+  const { getByTestId } = render(<Toast message="File synced" isDirty />);
+
+  expect(getByTestId('app-toast').className).toContain('status-toast--above-dirty');
+});

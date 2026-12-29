@@ -10,7 +10,7 @@ import HeaderBar from '../HeaderBar';
 import readFixture from '../../../test_helpers/index';
 import rootReducer from '../../reducers/';
 
-import { setPath, parseFile } from '../../actions/org';
+import { setPath, parseFile, setDirty } from '../../actions/org';
 import { setShouldLogIntoDrawer } from '../../actions/base';
 import { getCurrentTimestampAsText } from '../../lib/timestamps';
 import { Map, Set, fromJS, List } from 'immutable';
@@ -115,6 +115,19 @@ describe('Render all views', () => {
         // Sanity check, ensure that not the regular test file is loaded.
         expect(queryByText('Top level header')).toBeFalsy();
       });
+    });
+
+    test('shows a backend-neutral status for local edits waiting to sync', () => {
+      store.dispatch(setDirty(true, STATIC_FILE_PREFIX + 'fixtureTestFile.org'));
+
+      const dirtyIndicator = container.querySelector('.dirty-indicator');
+
+      expect(getByText('Changes waiting to sync')).toBe(
+        dirtyIndicator.querySelector('.status-toast__message')
+      );
+      expect(dirtyIndicator.classList.contains('status-toast')).toBe(true);
+      expect(dirtyIndicator.classList.contains('status-toast--warning')).toBe(true);
+      expect(dirtyIndicator.getAttribute('role')).toBe('status');
     });
 
     describe('Actions within an Org file', () => {

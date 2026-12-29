@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 import './stylesheet.css';
 
-export default ({ message, messageType = 'info', messageId, onDismiss }) => {
+export default ({ message, messageType = 'info', messageId, onDismiss, isDirty = false }) => {
   const [toast, setToast] = useState(null);
   const [isVisible, setIsVisible] = useState(false);
 
@@ -26,7 +26,7 @@ export default ({ message, messageType = 'info', messageId, onDismiss }) => {
     <div
       className={`status-toast status-toast--${toast.messageType}${
         isVisible ? ' status-toast--visible' : ''
-      }`}
+      }${isDirty ? ' status-toast--above-dirty' : ''}`}
       role={toast.messageType === 'error' ? 'alert' : 'status'}
       aria-live={toast.messageType === 'error' ? 'assertive' : 'polite'}
       aria-atomic="true"

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { connect } from 'react-redux';
 import { bindActionCreators } from 'redux';
 
-import { Link } from 'react-router-dom';
+import { Link, useHistory, useLocation } from 'react-router-dom';
+import { fromJS } from 'immutable';
 
 import ActionDrawer from './components/ActionDrawer';
 
@@ -12,7 +13,12 @@ import classNames from 'classnames';
 import { format, parseISO } from 'date-fns';
 
 import * as syncBackendActions from '../../actions/sync_backend';
-import { getFileRecords } from '../../util/file_store';
+import {
+  deleteFavoriteFile,
+  getFavoriteFiles,
+  getFileRecords,
+  saveFavoriteFile,
+} from '../../util/file_store';
 import {
   getOrgSyncFolderScope,
   isPathInOrgSyncFolderScope,
@@ -133,24 +139,121 @@ export const FileBrowserView = ({
   // Leaving it here in case another sync backend requires it.
   // additionalSyncBackendState,
 }) => {
+  const location = useLocation();
+  const history = useHistory();
+  const isFavoritesView = new URLSearchParams(location.search).get('view') === 'favorites';
+  const favoriteNamespace = syncBackendNamespace || syncBackendType || 'unknown';
   const [cachedRecords, setCachedRecords] = useState(new Map());
+  const [favoriteRecords, setFavoriteRecords] = useState([]);
+  const [isLoadingFavorites, setIsLoadingFavorites] = useState(true);
+  const [favoriteError, setFavoriteError] = useState(null);
 
   // Also when coming back online, to replace a saved listing.
   useEffect(() => {
-    syncBackend.getDirectoryListing(path);
-  }, [syncBackend, path, isOnline]);
+    if (!isFavoritesView) syncBackend.getDirectoryListing(path);
+  }, [syncBackend, path, isOnline, isFavoritesView]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoadingFavorites(true);
+    getFavoriteFiles(favoriteNamespace)
+      .then((records) => {
+        if (cancelled) return;
+        setFavoriteRecords(records);
+        setFavoriteError(null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.warn('Could not load favorite files', error);
+        setFavoriteRecords([]);
+        setFavoriteError('Could not load favorites on this device.');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingFavorites(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [favoriteNamespace]);
+
+  const favoritePaths = useMemo(() => new Set(favoriteRecords.map((record) => record.path)), [
+    favoriteRecords,
+  ]);
+  const favoriteListing = useMemo(
+    () =>
+      fromJS(
+        favoriteRecords.map((record) => {
+          const separatorIndex = record.path.lastIndexOf('/');
+          return {
+            id: record.id,
+            name: record.path.substring(separatorIndex + 1),
+            parentPath: record.path.substring(0, separatorIndex) || '/',
+            path: record.path,
+            isDirectory: false,
+          };
+        })
+      ),
+    [favoriteRecords]
+  );
+  const handleToggleFavorite = async (event, filePath) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const wasFavorite = favoritePaths.has(filePath);
+    try {
+      if (wasFavorite) {
+        await deleteFavoriteFile(favoriteNamespace, filePath);
+      } else {
+        await saveFavoriteFile(favoriteNamespace, filePath);
+      }
+      const favoriteRecord = {
+        id: JSON.stringify([favoriteNamespace, filePath]),
+        namespace: favoriteNamespace,
+        path: filePath,
+        addedAt: new Date().toISOString(),
+      };
+      setFavoriteRecords((current) =>
+        wasFavorite
+          ? current.filter((record) => record.path !== filePath)
+          : [favoriteRecord, ...current]
+      );
+      setFavoriteError(null);
+    } catch (error) {
+      console.warn(`Could not update favorite ${filePath}`, error);
+      setFavoriteError('Could not save favorites on this device.');
+    }
+  };
+  const handleToggleFavoritesView = () => {
+    const searchParams = new URLSearchParams(location.search);
+    if (isFavoritesView) {
+      searchParams.delete('view');
+    } else {
+      searchParams.set('view', 'favorites');
+    }
+    const search = searchParams.toString();
+    history.push({
+      pathname: `/files${path}`,
+      search: search ? `?${search}` : '',
+    });
+  };
 
   const listingMatchesPath = currentPath === path;
-  const displayedListing = listingMatchesPath ? listing : null;
-  const displayedOffline = listingMatchesPath ? offline : null;
-  const isLoadingCurrentDirectory = isLoadingDirectoryListing && listingMatchesPath;
+  const displayedListing = isFavoritesView ? favoriteListing : listingMatchesPath ? listing : null;
+  const displayedOffline = isFavoritesView ? null : listingMatchesPath ? offline : null;
+  const isLoadingCurrentDirectory =
+    !isFavoritesView && isLoadingDirectoryListing && listingMatchesPath;
   const shouldShowLoadingSkeleton =
-    !displayedListing && (isLoadingCurrentDirectory || !listingMatchesPath);
+    (isFavoritesView && isLoadingFavorites) ||
+    (!isFavoritesView && !displayedListing && (isLoadingCurrentDirectory || !listingMatchesPath));
 
   // In a saved listing, only entries with a local copy (files) or a
   // saved listing (folders) can be opened.
-  const isAvailable = (file) =>
-    !displayedOffline || displayedOffline.get('availablePaths').has(file.get('path'));
+  const isAvailable = (file) => {
+    const filePath = file.get('path');
+    if (isFavoritesView) {
+      return isOnline || cachedRecords.has(filePath) || !!(orgFiles && orgFiles.has(filePath));
+    }
+    return !displayedOffline || displayedOffline.get('availablePaths').has(filePath);
+  };
   const orgFilePathsKey = JSON.stringify(
     (displayedListing || [])
       .filter((file) => /\.org$/i.test(file.get('name')))
@@ -218,6 +321,29 @@ export const FileBrowserView = ({
     );
   };
 
+  const renderFavoriteButton = (file) => {
+    if (file.get('isDirectory') || !/\.org$/i.test(file.get('name'))) return null;
+    const filePath = file.get('path');
+    const isFavorite = favoritePaths.has(filePath);
+    return (
+      <button
+        type="button"
+        className={`file-browser__favorite-toggle${
+          isFavorite ? ' file-browser__favorite-toggle--active' : ''
+        }`}
+        aria-label={`${isFavorite ? 'Remove' : 'Add'} ${file.get('name')} ${
+          isFavorite ? 'from' : 'to'
+        } favorites`}
+        aria-pressed={isFavorite}
+        title={`${isFavorite ? 'Remove from' : 'Add to'} favorites`}
+        onClick={(event) => handleToggleFavorite(event, filePath)}
+        data-testid={`favorite-toggle-${encodeURIComponent(filePath)}`}
+      >
+        <i className="fas fa-star" aria-hidden="true" />
+      </button>
+    );
+  };
+
   const handleLoadMoreClick = () => syncBackend.loadMoreDirectoryListing();
 
   const getParentDirectoryPath = () => {
@@ -237,13 +363,26 @@ export const FileBrowserView = ({
 
   return (
     <div className="file-browser-container">
-      {syncBackendType === 'Dropbox' && (
-        <h3 className="file-browser__header">Directory: {isTopLevelDirectory ? '/' : path}</h3>
+      {isFavoritesView ? (
+        <h3 className="file-browser__header">Favorites</h3>
+      ) : (
+        syncBackendType === 'Dropbox' && (
+          <h3 className="file-browser__header">Directory: {isTopLevelDirectory ? '/' : path}</h3>
+        )
       )}
 
-      <ActionDrawer />
+      <ActionDrawer
+        isFavoritesView={isFavoritesView}
+        onToggleFavorites={handleToggleFavoritesView}
+      />
 
-      {displayedOffline && (
+      {isFavoritesView && !isOnline && (
+        <p className="file-browser__offline-notice">
+          Offline; only favorite files cached on this device can be opened.
+        </p>
+      )}
+
+      {!isFavoritesView && displayedOffline && (
         <p className="file-browser__offline-notice">
           {displayedOffline.get('savedAt')
             ? `Offline; saved at ${format(
@@ -256,7 +395,9 @@ export const FileBrowserView = ({
 
       <ul
         className="file-browser__file-list"
-        aria-busy={isLoadingCurrentDirectory || !listingMatchesPath}
+        aria-busy={
+          isFavoritesView ? isLoadingFavorites : isLoadingCurrentDirectory || !listingMatchesPath
+        }
         data-testid="file-browser-list"
       >
         {shouldShowLoadingSkeleton &&
@@ -269,12 +410,13 @@ export const FileBrowserView = ({
               <span />
             </li>
           ))}
-        {!isTopLevelDirectory && (
-          <Link to={`/files${getParentDirectoryPath()}`}>
-            <li className="file-browser__file-list__element">
-              <i className="fas fa-folder file-browser__file-list__icon--directory" /> ..
-            </li>
-          </Link>
+        {!isFavoritesView && !isTopLevelDirectory && (
+          <li className="file-browser__file-list__element">
+            <Link className="file-browser__file-link" to={`/files${getParentDirectoryPath()}`}>
+              <i className="fas fa-folder file-browser__file-list__icon--directory" />
+              <span>..</span>
+            </Link>
+          </li>
         )}
 
         {(displayedListing || []).map((file) => {
@@ -301,7 +443,11 @@ export const FileBrowserView = ({
               >
                 <i className={iconClass} />
                 <span className="file-browser__file-name">{file.get('name')}</span>
+                {isFavoritesView && (
+                  <span className="file-browser__favorite-path">{file.get('parentPath')}</span>
+                )}
                 {renderSyncIndicator(file)}
+                {renderFavoriteButton(file)}
                 {isDirectory ? '/' : ''}
               </li>
             );
@@ -309,26 +455,47 @@ export const FileBrowserView = ({
 
           if (file.get('isDirectory')) {
             return (
-              <Link to={`/files${file.get('path')}`} key={file.get('path')}>
-                <li className="file-browser__file-list__element">
-                  <i className={iconClass} /> {file.get('name')}/
-                </li>
-              </Link>
+              <li className="file-browser__file-list__element" key={file.get('path')}>
+                <Link className="file-browser__file-link" to={`/files${file.get('path')}`}>
+                  <i className={iconClass} />
+                  <span>{file.get('name')}/</span>
+                </Link>
+              </li>
             );
           } else {
             return (
-              <Link to={`/file${file.get('path')}`} key={file.get('path')}>
-                <li className="file-browser__file-list__element">
+              <li
+                className="file-browser__file-list__element"
+                key={file.get('path')}
+                title={isFavoritesView ? file.get('path') : undefined}
+              >
+                <Link className="file-browser__file-link" to={`/file${file.get('path')}`}>
                   <i className={iconClass} />
                   <span className="file-browser__file-name">{file.get('name')}</span>
-                  {renderSyncIndicator(file)}
-                </li>
-              </Link>
+                  {isFavoritesView && (
+                    <span className="file-browser__favorite-path">{file.get('parentPath')}</span>
+                  )}
+                </Link>
+                {renderSyncIndicator(file)}
+                {renderFavoriteButton(file)}
+              </li>
             );
           }
         })}
 
-        {hasMore &&
+        {isFavoritesView && !isLoadingFavorites && !favoriteError && !favoriteRecords.length && (
+          <li className="file-browser__empty-favorites" data-testid="favorites-empty">
+            No favorite Org files yet. Star a file in the File Browser to add it.
+          </li>
+        )}
+        {favoriteError && (
+          <li className="file-browser__favorite-error" role="alert">
+            {favoriteError}
+          </li>
+        )}
+
+        {!isFavoritesView &&
+          hasMore &&
           (isLoadingMore ? (
             <li className="file-browser__file-list__loading-more-container">
               <i className="fas fa-spinner fa-lg fa-spin" />

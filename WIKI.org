@@ -898,6 +898,39 @@ Files outside the active scope remain on the device but are not refreshed or
 removed by the all-file sync. Changing the scope incurs one full scan of the
 new scope before GitLab can resume checkpoint-based incremental checks.
 
+*** adr-009-local-org-file-favorites
+:PROPERTIES:
+:CUSTOM_ID: adr-009-local-org-file-favorites
+:END:
+
+**** Keep favorite Org files local to the device
+
+***** Status
+
+Accepted
+
+***** Context
+
+Users need a quick list of important Org files without adding controls to
+the crowded open-file header. Favorites should not cause writes to remote
+configuration or imply that a file is cached for offline use.
+
+***** Decision
+
+Add and remove favorites from Org-file rows in the File Browser. Open a
+virtual Favorites view from the File Browser's bottom action bar; do not
+create a directory on the backend. Store records in a dedicated IndexedDB
+object store, keyed by backend namespace and file path. Do not include
+favorites in settings persistence or remote configuration. Clear the store
+when signing out, consistent with the local file and binary caches.
+
+***** Consequences
+
+Favorites persist across reloads on this device and remain isolated by
+backend namespace, but they are not synchronized to other devices. They are
+navigation shortcuts only; opening one offline still requires a local Org
+file copy. Removing a favorite does not delete the file or its cached copy.
+
 
 * Building this documentation
   :PROPERTIES:

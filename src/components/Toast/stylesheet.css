@@ -31,6 +31,10 @@
   pointer-events: auto;
 }
 
+.status-toast--above-dirty {
+  bottom: calc(142px + env(safe-area-inset-bottom, 0px));
+}
+
 .status-toast--success {
   border-left-color: var(--green);
 }

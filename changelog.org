@@ -16,6 +16,10 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 *** Search all remote Org files
     - Search can index remote =.org= files, including unopened files, from the backend root or a selected folder. The global-search panel is collapsed below the search field; folder autocomplete suggests existing directories at each path level and accepts paths with or without a trailing slash. The checkbox is off for each query and must be explicitly enabled; changing the query or closing Search turns it off. Scans show progress, reuse unchanged cached files when possible, and retry rate-limited requests. GitLab API pacing is configurable in Settings up to 2,000 requests per minute.
 ** Changed
+*** Use backend-neutral wording for local edits
+    - The dirty-file indicator now says "Changes waiting to sync" instead of using Git-specific push terminology.
+*** Keep the sync status above the bottom action bar
+    - The persistent local-edit status now uses the app's toast styling; temporary toasts stack above it.
 *** Show sync progress and file modification dates
     - A thin global strip shows all-file sync activity without shifting the page; Settings shows the file count. Org file headers now show the backend modification date, or the local edit date while changes are unsynchronized.
 *** Keep operation feedback contextual
@@ -40,7 +44,16 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 *** Pause all GitLab requests after a rate limit response
     - When GitLab returns HTTP 429, other queued requests now wait for Retry-After (or a 60-second fallback if the header is unavailable).
 * [2026-12-30 Wed]
+** Changed
+*** Hide Org edit undo/redo while browsing files
+    - Undo and Redo remain in the header while editing an Org file, but no longer appear in the File Browser.
+*** Show only available undo/redo actions
+    - Undo appears after an Org edit; Redo appears after undoing an edit.
+*** Use a folder icon for File Browser navigation
+    - The Org file header now uses the same open-folder icon as the File Browser's "Current folder" action.
 ** Added
+*** Save favorite Org files locally
+    - Star Org files in the File Browser and open them from the bottom-bar Favorites view. Favorites stay on this device and do not pin files for offline use.
 *** Optionally sync GitLab repository images
     - Settings can now cache supported GitLab image files for offline use. The option is off by default, follows the all-file folder scope, and keeps image blobs in the separate binary cache.
 *** Limit all-file sync to selected folders

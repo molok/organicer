@@ -921,7 +921,14 @@ class OrgFile extends PureComponent {
           )}
 
           {isDirty && !shouldDisableDirtyIndicator && (
-            <div className="dirty-indicator">Unpushed changes</div>
+            <div
+              className="status-toast status-toast--warning status-toast--visible dirty-indicator"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <span className="status-toast__message">Changes waiting to sync</span>
+            </div>
           )}
 
           {!shouldDisableActions && (

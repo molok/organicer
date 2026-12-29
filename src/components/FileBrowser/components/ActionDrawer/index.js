@@ -1,7 +1,7 @@
 // INFO: There's an <ActionDrawer> component within the <OrgFile>
 // component, as well.
 
-import React, { Fragment, useState } from 'react';
+import React, { useState } from 'react';
 import { connect } from 'react-redux';
 import { bindActionCreators } from 'redux';
 import _ from 'lodash';
@@ -17,7 +17,7 @@ const ensureCompleteFilename = (fileName) => {
   return fileName.endsWith('.org') ? fileName : `${fileName}.org`;
 };
 
-const ActionDrawer = ({ org, files, syncBackend, path }) => {
+const ActionDrawer = ({ org, files, syncBackend, path, isFavoritesView, onToggleFavorites }) => {
   const [isCreating, setIsCreating] = useState(false);
 
   const handleAddNewOrgFileClick = async () => {
@@ -51,27 +51,38 @@ const ActionDrawer = ({ org, files, syncBackend, path }) => {
 
   return (
     <div className="action-drawer-container nice-scroll">
-      {
-        <Fragment>
-          <div
-            className="action-drawer__capture-buttons-container"
-            style={{
-              marginLeft: 'auto',
-              marginRight: 0,
-            }}
-          >
-            <ActionButton
-              iconName="plus"
-              subIconName={isCreating ? 'spinner' : null}
-              shouldSpinSubIcon={isCreating}
-              isDisabled={isCreating}
-              onClick={handleAddNewOrgFileClick}
-              style={mainButtonStyle}
-              tooltip="Add new Org file"
-            />
-          </div>
-        </Fragment>
-      }
+      <div className="file-browser__favorites-action">
+        <ActionButton
+          iconName={isFavoritesView ? 'folder-open' : 'star'}
+          onClick={onToggleFavorites}
+          tooltip={isFavoritesView ? 'Return to current folder' : 'Favorites'}
+          ariaLabel={isFavoritesView ? 'Return to current folder' : 'Show favorites'}
+          ariaPressed={isFavoritesView}
+          dataTestId="file-browser-favorites-button"
+        />
+        <span className="file-browser__favorites-label">
+          {isFavoritesView ? 'Current folder' : 'Favorites'}
+        </span>
+      </div>
+      {!isFavoritesView && (
+        <div
+          className="action-drawer__capture-buttons-container"
+          style={{
+            marginLeft: 'auto',
+            marginRight: 0,
+          }}
+        >
+          <ActionButton
+            iconName="plus"
+            subIconName={isCreating ? 'spinner' : null}
+            shouldSpinSubIcon={isCreating}
+            isDisabled={isCreating}
+            onClick={handleAddNewOrgFileClick}
+            style={mainButtonStyle}
+            tooltip="Add new Org file"
+          />
+        </div>
+      )}
     </div>
   );
 };

@@ -21,6 +21,8 @@ const renderHeaderBar = ({
   lastModifiedAt,
   localModifiedAt,
   isAuthenticated = false,
+  hasUndo = false,
+  hasRedo = false,
   pathname = '/file/notes/a.org',
 }) => {
   const path = '/notes/a.org';
@@ -34,6 +36,8 @@ const renderHeaderBar = ({
       [path]: Map({ isDirty, lastModifiedAt, localModifiedAt }),
     })
   );
+  state.org.past = hasUndo ? [state.org.present] : [];
+  state.org.future = hasRedo ? [state.org.present] : [];
   const store = createStore(rootReducer, state, applyMiddleware(thunk));
 
   return render(
@@ -80,7 +84,7 @@ test('keeps the file-browser navigation accessible without its wide text label',
 
   expect(fileBrowserLink.textContent).toBe('');
   expect(fileBrowserLink.title).toBe('File browser');
-  expect(fileBrowserLink.querySelector('i').className).toContain('fa-sitemap');
+  expect(fileBrowserLink.querySelector('i').className).toContain('fa-folder-open');
 });
 
 test('centers the current directory name separately from the back button', () => {
@@ -104,7 +108,17 @@ test('labels the root file-browser directory as Files', () => {
   expect(getByTestId('header-current-directory').textContent).toBe('Files');
 });
 
-test('omits the Help icon from the authenticated top bar', () => {
+test('hides undo and redo while browsing files', () => {
+  const { queryByTitle } = renderHeaderBar({
+    isAuthenticated: true,
+    pathname: '/files/notes',
+  });
+
+  expect(queryByTitle('Undo')).toBeNull();
+  expect(queryByTitle('Redo')).toBeNull();
+});
+
+test('hides undo and redo until there is edit history', () => {
   const { queryByTitle, getByTitle } = renderHeaderBar({
     isDirty: false,
     lastModifiedAt: '2026-10-09T10:00:00.000Z',
@@ -112,6 +126,27 @@ test('omits the Help icon from the authenticated top bar', () => {
   });
 
   expect(queryByTitle('Help')).toBeNull();
+  expect(queryByTitle('Undo')).toBeNull();
+  expect(queryByTitle('Redo')).toBeNull();
+  expect(getByTitle('Settings')).toBeTruthy();
+});
+
+test('shows Undo when an edit can be undone', () => {
+  const { getByTitle, queryByTitle } = renderHeaderBar({
+    isAuthenticated: true,
+    hasUndo: true,
+  });
+
   expect(getByTitle('Undo')).toBeTruthy();
+  expect(queryByTitle('Redo')).toBeNull();
+});
+
+test('shows only Redo after undoing the sole edit', () => {
+  const { getByTitle, queryByTitle } = renderHeaderBar({
+    isAuthenticated: true,
+    hasRedo: true,
+  });
+
+  expect(queryByTitle('Undo')).toBeNull();
   expect(getByTitle('Redo')).toBeTruthy();
 });

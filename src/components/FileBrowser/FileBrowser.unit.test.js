@@ -3,13 +3,49 @@ import { cleanup, render } from '@testing-library/react';
 import { fromJS, Map, Set } from 'immutable';
 import { MemoryRouter } from 'react-router-dom';
 
+import * as fileStore from '../../util/file_store';
 import { FileBrowserView, getOrgFileSyncIndicator } from './';
 
+jest.mock('../../util/file_store', () => ({
+  ...jest.requireActual('../../util/file_store'),
+  getFavoriteFiles: jest.fn(),
+}));
 jest.mock('./components/ActionDrawer', () => () => null);
 
+beforeEach(() => {
+  fileStore.getFavoriteFiles.mockImplementation(() => new Promise(() => {}));
+});
 afterEach(() => {
   cleanup();
   jest.restoreAllMocks();
+});
+
+test('renders folder links inside list rows', () => {
+  const { getByTestId, container } = render(
+    <MemoryRouter>
+      <FileBrowserView
+        path="/notes"
+        currentPath="/notes"
+        listing={fromJS([
+          { id: 'archive', name: 'archive', path: '/notes/archive', isDirectory: true },
+        ])}
+        hasMore={false}
+        isLoadingMore={false}
+        offline={null}
+        isOnline
+        syncBackendType="WebDAV"
+        syncBackend={{ getDirectoryListing: jest.fn() }}
+      />
+    </MemoryRouter>
+  );
+
+  const list = getByTestId('file-browser-list');
+  const folderLinks = container.querySelectorAll('a[href^="/files"]');
+  expect(folderLinks).toHaveLength(2);
+  folderLinks.forEach((link) => {
+    expect(link.parentElement.tagName).toBe('LI');
+    expect(link.parentElement.parentElement).toBe(list);
+  });
 });
 
 test('uses file paths as React keys when backend object IDs are shared', () => {

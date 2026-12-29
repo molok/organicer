@@ -91,6 +91,23 @@ describe('file store', () => {
     expect(record.updatedAt).toBeTruthy();
   });
 
+  test('stores favorites locally by backend namespace', async () => {
+    await fileStore.saveFavoriteFile('GitLab:project-a', '/notes.org');
+    await fileStore.saveFavoriteFile('GitLab:project-b', '/notes.org');
+
+    expect(await fileStore.getFavoriteFiles('GitLab:project-a')).toEqual([
+      expect.objectContaining({
+        namespace: 'GitLab:project-a',
+        path: '/notes.org',
+      }),
+    ]);
+
+    await fileStore.deleteFavoriteFile('GitLab:project-a', '/notes.org');
+
+    expect(await fileStore.getFavoriteFiles('GitLab:project-a')).toEqual([]);
+    expect(await fileStore.getFavoriteFiles('GitLab:project-b')).toHaveLength(1);
+  });
+
   test('reads selected file records in one batch', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* A', isDirty: false });
     await fileStore.putFileRecord({ path: '/b.org', contents: '* B', isDirty: true });
@@ -174,12 +191,14 @@ describe('file store', () => {
 
   test('clears all records', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* A' });
+    await fileStore.saveFavoriteFile('GitLab:project', '/a.org');
     await fileStore.putBinaryCacheRecord({
       cacheKey: 'GitLab:project:/image.png',
       blob: new Blob(['image']),
     });
     await fileStore.clearFileStore();
     expect(await fileStore.getAllFileRecords()).toEqual([]);
+    expect(await fileStore.getFavoriteFiles('GitLab:project')).toEqual([]);
     expect(await fileStore.getBinaryCacheRecord('GitLab:project:/image.png')).toBeUndefined();
   });
 
@@ -287,6 +306,33 @@ describe('folder listings', () => {
       blob: new Blob(['image']),
     });
     expect(await fileStore.getBinaryCacheRecord('GitLab:project:/image.png')).toBeTruthy();
+  });
+
+  test('upgrading from version 3 adds favorites without losing local files', async () => {
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('organice', 3);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        database.createObjectStore('files', { keyPath: 'path' });
+        database.createObjectStore('listings', { keyPath: 'path' });
+        database.createObjectStore('binaryCache', { keyPath: 'cacheKey' });
+      };
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction('files', 'readwrite');
+        transaction.objectStore('files').put({ path: '/a.org', contents: '* A' });
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+
+    expect(await fileStore.getFileRecord('/a.org')).toMatchObject({ contents: '* A' });
+    await fileStore.saveFavoriteFile('GitLab:project', '/a.org');
+    expect(await fileStore.getFavoriteFiles('GitLab:project')).toHaveLength(1);
   });
 
   describe('getDirectoryListing', () => {

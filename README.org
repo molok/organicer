@@ -701,6 +701,21 @@ Folder refreshes keep cached rows visible and show placeholders on a first visit
 
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-sync-all-org-files.png]]
 
+** Favorite Org files
+   :PROPERTIES:
+   :CUSTOM_ID: favorite-org-files
+   :END:
+
+In the File Browser, tap the star beside an Org file to add or remove it
+from Favorites. Use the =Favorites= button in the bottom bar to open the
+local list, then select a file to open it. The list is scoped to the
+current backend namespace, saved in this browser's IndexedDB, and never
+uploaded to the sync backend. Signing out clears the local favorites.
+
+Favorites are shortcuts, not offline pins. A favorite can be opened
+offline only when its Org file is already cached on this device. Adding a
+favorite does not change the file or the repository.
+
 * Development
   :PROPERTIES:
   :CUSTOM_ID: development

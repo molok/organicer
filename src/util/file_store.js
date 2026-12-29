@@ -14,16 +14,20 @@
 // The last known listing of every visited folder, for browsing offline:
 //   { path, listing, savedAt }
 // `listing` holds the entries as plain objects: { id, name, isDirectory, path }.
+//
+// Local file favorites, scoped to a sync backend namespace:
+//   { id, namespace, path, addedAt }
 
 // Some WebKit versions never answer `indexedDB.open`. Treat that as
 // IndexedDB not being available instead of waiting forever.
 const OPEN_TIMEOUT_MS = 5000;
 
 const DB_NAME = 'organice';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE_NAME = 'files';
 const LISTINGS_STORE_NAME = 'listings';
 const BINARY_CACHE_STORE_NAME = 'binaryCache';
+const FAVORITES_STORE_NAME = 'favorites';
 
 let databasePromise = null;
 let openDatabase = null;
@@ -70,6 +74,9 @@ export const openFileStore = () => {
           });
           if (!database.objectStoreNames.contains(BINARY_CACHE_STORE_NAME)) {
             database.createObjectStore(BINARY_CACHE_STORE_NAME, { keyPath: 'cacheKey' });
+          }
+          if (!database.objectStoreNames.contains(FAVORITES_STORE_NAME)) {
+            database.createObjectStore(FAVORITES_STORE_NAME, { keyPath: 'id' });
           }
         };
         request.onsuccess = () => {
@@ -244,6 +251,46 @@ export const putListingRecord = (record) =>
     LISTINGS_STORE_NAME
   );
 
+const favoriteFileId = (namespace, path) => JSON.stringify([namespace, path]);
+
+export const getFavoriteFiles = async (namespace) => {
+  const database = await openFileStore();
+  if (!database) return [];
+
+  const transaction = database.transaction(FAVORITES_STORE_NAME, 'readonly');
+  const records = await requestToPromise(transaction.objectStore(FAVORITES_STORE_NAME).getAll());
+  return records
+    .filter((record) => record.namespace === namespace)
+    .sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+};
+
+export const saveFavoriteFile = (namespace, path) => {
+  if (!namespace || !path) {
+    return Promise.reject(new Error('A backend namespace and file path are required.'));
+  }
+  return withStore(
+    'readwrite',
+    (store) => {
+      store.put({
+        id: favoriteFileId(namespace, path),
+        namespace,
+        path,
+        addedAt: new Date().toISOString(),
+      });
+    },
+    FAVORITES_STORE_NAME
+  );
+};
+
+export const deleteFavoriteFile = (namespace, path) =>
+  withStore(
+    'readwrite',
+    (store) => {
+      store.delete(favoriteFileId(namespace, path));
+    },
+    FAVORITES_STORE_NAME
+  );
+
 export const getBinaryCacheRecord = async (cacheKey) => {
   const database = await openFileStore();
   if (!database) {
@@ -402,12 +449,13 @@ export const clearFileStore = async () => {
     return;
   }
   const transaction = database.transaction(
-    [STORE_NAME, LISTINGS_STORE_NAME, BINARY_CACHE_STORE_NAME],
+    [STORE_NAME, LISTINGS_STORE_NAME, BINARY_CACHE_STORE_NAME, FAVORITES_STORE_NAME],
     'readwrite'
   );
   transaction.objectStore(STORE_NAME).clear();
   transaction.objectStore(LISTINGS_STORE_NAME).clear();
   transaction.objectStore(BINARY_CACHE_STORE_NAME).clear();
+  transaction.objectStore(FAVORITES_STORE_NAME).clear();
   await transactionDone(transaction);
 };
 

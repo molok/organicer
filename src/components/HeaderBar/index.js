@@ -101,12 +101,7 @@ class HeaderBar extends PureComponent {
         aria-label="File browser"
         title="File browser"
       >
-        <i
-          className={`fas ${
-            this.props.visualStyle === 'Modern' ? 'fa-sitemap' : 'fa-chevron-left'
-          }`}
-          aria-hidden="true"
-        />
+        <i className="fas fa-folder-open" aria-hidden="true" />
       </Link>
     );
   }
@@ -330,12 +325,20 @@ class HeaderBar extends PureComponent {
             </ExternalLink>
           )}
 
-          {isAuthenticated && !activeModalPage && !!path && (
-            <Fragment>
-              <i className={undoIconClassName} onClick={this.handleUndoClick} title="Undo" />
-              <i className={redoIconClassName} onClick={this.handleRedoClick} title="Redo" />
-            </Fragment>
-          )}
+          {isAuthenticated &&
+            !activeModalPage &&
+            !!path &&
+            this.getPathRoot() !== 'files' &&
+            (isUndoEnabled || isRedoEnabled) && (
+              <Fragment>
+                {isUndoEnabled && (
+                  <i className={undoIconClassName} onClick={this.handleUndoClick} title="Undo" />
+                )}
+                {isRedoEnabled && (
+                  <i className={redoIconClassName} onClick={this.handleRedoClick} title="Redo" />
+                )}
+              </Fragment>
+            )}
 
           {isAuthenticated && (
             <div>

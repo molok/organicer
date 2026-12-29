@@ -32,6 +32,8 @@ export default class ActionButton extends PureComponent {
       additionalClassName,
       style,
       tooltip,
+      ariaLabel,
+      ariaPressed,
       shouldSpinSubIcon,
       onRef,
     } = this.props;
@@ -70,6 +72,8 @@ export default class ActionButton extends PureComponent {
         onClick={this.handleClick}
         style={style}
         title={tooltip}
+        aria-label={ariaLabel}
+        aria-pressed={ariaPressed}
         aria-busy={shouldSpinSubIcon || undefined}
         ref={onRef}
         data-testid={dataTestId}

@@ -153,10 +153,13 @@ class Entry extends PureComponent {
       visualStyle,
       defaultFilePath,
       syncAllOrgFilesStatus,
+      isCurrentFileDirty,
     } = this.props;
 
     loadTheme(theme, colorScheme);
 
+    const shouldShowDirtyIndicator =
+      isCurrentFileDirty && pathname.startsWith('/file/') && !activeModalPage;
     const pendingCapturePath = !!pendingCapture && `/file${pendingCapture.get('capturePath')}`;
     const shouldRedirectToCapturePath = pendingCapturePath && pendingCapturePath !== pathname;
 
@@ -177,6 +180,7 @@ class Entry extends PureComponent {
           messageType={this.props.loadingMessageType}
           messageId={this.props.loadingMessageId}
           onDismiss={this.props.base.hideLoadingMessage}
+          isDirty={shouldShowDirtyIndicator}
         />
 
         {isAuthenticated &&
@@ -252,6 +256,7 @@ const mapStateToProps = (state) => {
     theme: state.base.get('theme'),
     visualStyle: state.base.get('visualStyle') || 'Modern',
     syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
+    isCurrentFileDirty: !!state.org.present.getIn(['files', path, 'isDirty']),
     isLoadingActivity,
     osColorSchemeChangeCount: state.base.get('osColorSchemeChangeCount'),
   };

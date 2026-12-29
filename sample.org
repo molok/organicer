@@ -581,6 +581,10 @@ SCHEDULED: <2018-09-17 Mon>
 ** This entry shows only exactly on <2020-02-17 Mon> in the agenda
 ** This entry also only shows on exactly one day
    <2020-02-17 Mon>
+* Favorite files
+When signed into a sync backend, star an Org file in the File Browser to add it to your favorites. Tap "Favorites" in the bottom bar to see the list, then tap a file to open it. Use the star again to remove it, or "Current folder" to return to the directory you were browsing.
+
+Favorites are saved only on this device and are not uploaded to the backend. They are shortcuts, not offline pins: a favorite can be opened offline only if the file is already cached on this device.
 * Syncing
 organice pulls down your org files from Dropbox, GitLab, Forgejo, or WebDAV. Click the "Sign in" button in the upper right hand corner to sign in with either of them and authenticate organice.
 
