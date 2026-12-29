@@ -154,11 +154,19 @@ describe('Forgejo client', () => {
   });
 
   test('reads the latest file commit without requesting the file contents', async () => {
-    globalThis.fetch.mockResolvedValue(response(200, [{ sha: 'commit-sha-123' }]));
+    globalThis.fetch.mockResolvedValue(
+      response(200, [
+        {
+          sha: 'commit-sha-123',
+          commit: { committer: { date: '2026-10-09T10:00:00Z' } },
+        },
+      ])
+    );
     const client = createForgejoSyncBackendClient();
 
     await expect(client.getFileMetadata('/notes/my file.org')).resolves.toEqual({
       validator: 'commit-sha-123',
+      lastModifiedAt: '2026-10-09T10:00:00Z',
     });
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     const [url, options] = globalThis.fetch.mock.calls[0];

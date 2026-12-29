@@ -124,6 +124,11 @@ export default (url, login, password) => {
     return error;
   };
 
+  const lastModifiedAtFromStat = (stat) => {
+    const timestamp = stat && Date.parse(stat.lastmod);
+    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+  };
+
   const getFileContentsAndMetadata = (path) =>
     new Promise((resolve, reject) =>
       webdavClient
@@ -134,7 +139,7 @@ export default (url, login, password) => {
             .then((response) => {
               resolve({
                 contents: response,
-                lastModifiedAt: new Date(Date.parse(stat.lastmod)).toISOString(),
+                lastModifiedAt: lastModifiedAtFromStat(stat),
                 remoteValidator: stat.etag || null,
               });
             })
@@ -154,7 +159,13 @@ export default (url, login, password) => {
   const getFileMetadata = (path) =>
     webdavClient
       .stat(path)
-      .then((stat) => (stat.etag ? { validator: stat.etag } : null))
+      .then((stat) => {
+        const metadata = {};
+        const lastModifiedAt = lastModifiedAtFromStat(stat);
+        if (stat.etag) metadata.validator = stat.etag;
+        if (lastModifiedAt) metadata.lastModifiedAt = lastModifiedAt;
+        return Object.keys(metadata).length ? metadata : null;
+      })
       .catch((error) => {
         if (error && error.response && [401, 403].indexOf(error.response.status) !== -1)
           alert(login + '@' + url + ': ' + error.response.statusText);

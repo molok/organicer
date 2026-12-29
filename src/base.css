@@ -298,7 +298,7 @@ body,
   line-height: 1.15;
 }
 
-.App.app--modern:not(.landing-page) .header-bar__last-sync {
+.App.app--modern:not(.landing-page) .header-bar__last-modified {
   color: var(--base0);
   display: block;
   font-size: 11px;

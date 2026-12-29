@@ -585,6 +585,8 @@ organice pulls down your org files from Dropbox, GitLab, Forgejo, or WebDAV. Cli
 
 To keep every remote Org file cached and current on this device, sign in and enable "Keep all Org files in sync" in Settings. The first run checks every .org file and saves the folder listings too, so you can browse to these files offline. Later, GitLab checks the repository revision and only processes changed Org files; other backends use per-file revisions where available. Unsynced local edits are kept and reported instead of being overwritten. This setting is off by default.
 
+While this sync runs, a thin progress strip stays at the top of the app without moving the page. The file count is shown in Settings; the strip stays indeterminate until organice knows how many files it needs to process. An open file shows its remote modification date, or the local edit date while it has unsynchronized changes. If loading a file fails, organice shows an error and a retry button.
+
 ** Backups
 The first time you push changes from organice back up to your chosen sync service, organice will make a backup of the original file first. It'll be named {your-file-name}.organice-bak. Dropbox keeps a full version history of your files for you, but this is an additional precaution in case something goes wrong pushing the file back up.
 

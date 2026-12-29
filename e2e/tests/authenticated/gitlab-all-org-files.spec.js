@@ -12,6 +12,12 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
   let compareRequests = 0;
   let metadataRequests = 0;
   let contentRequests = 0;
+  let notifyFirstContent;
+  let releaseFirstContent;
+  let holdFirstContent = true;
+  const firstContentRequested = new Promise((resolve) => {
+    notifyFirstContent = resolve;
+  });
 
   await page.route('https://gitlab.com/api/v4/**', async (route) => {
     const request = route.request();
@@ -77,6 +83,13 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
       });
     } else if (url.pathname.endsWith('/repository/files/notes.org/raw')) {
       contentRequests += 1;
+      if (holdFirstContent) {
+        holdFirstContent = false;
+        notifyFirstContent();
+        await new Promise((resolve) => {
+          releaseFirstContent = resolve;
+        });
+      }
       await route.fulfill({
         status: 200,
         headers: {
@@ -132,8 +145,22 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
   await expect(
     page.getByText('To keep every remote Org file cached and current on this device')
   ).toBeVisible();
+  await expect(
+    page.getByText('While this sync runs, a thin progress strip stays at the top of the app')
+  ).toBeVisible();
   await page.goto('/settings');
   await setting.locator('.switch').click();
+
+  await expect.poll(() => contentRequests).toBe(1);
+  await firstContentRequested;
+  try {
+    await expect(page.getByTestId('global-sync-progress')).toBeVisible();
+    await expect(page.getByTestId('sync-all-org-files-status')).toContainText(
+      'Checking Org files: 0/1'
+    );
+  } finally {
+    if (releaseFirstContent) releaseFirstContent();
+  }
 
   await expect.poll(() => treeRequests).toBe(1);
   await expect.poll(() => contentRequests).toBe(1);
@@ -167,4 +194,5 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
 
   await page.goto('/file/notes.org');
   await expect(page.locator('.title-line-text')).toContainText('Updated from GitLab');
+  await expect(page.locator('.header-bar__last-modified')).toContainText('Modified:');
 });

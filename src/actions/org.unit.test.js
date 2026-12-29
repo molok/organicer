@@ -93,6 +93,47 @@ describe('org actions', () => {
       expect(client.getFileContentsAndMetadata).not.toHaveBeenCalledWith('/a.org');
     });
 
+    it('limits a manual sync to its requested file and ignores repeated clicks while loading', async () => {
+      jest.useFakeTimers();
+      let finishMetadata;
+      const client = {
+        type: 'GitLab',
+        binaryCacheNamespace: 'GitLab:test-project',
+        getFileMetadata: jest.fn(
+          () =>
+            new Promise((resolve) => {
+              finishMetadata = resolve;
+            })
+        ),
+      };
+      const state = readInitialState();
+      const revision = fromJS({ namespace: 'GitLab:test-project', value: 'rev-1' });
+      state.base = state.base.set('online', true);
+      state.syncBackend = state.syncBackend.set('client', client);
+      state.org.present = state.org.present.set('path', '/a.org').set(
+        'files',
+        Map({
+          '/a.org': parseOrg('* A\n').set('remoteValidator', revision),
+          '/b.org': parseOrg('* B\n').set('remoteValidator', revision),
+        })
+      );
+      const store = createStore(rootReducer, state, applyMiddleware(thunk));
+
+      store.dispatch(sync({ forceAction: 'manual', path: '/a.org' }));
+      store.dispatch(sync({ forceAction: 'manual', path: '/a.org' }));
+      await flushPromises();
+
+      expect(client.getFileMetadata).toHaveBeenCalledTimes(1);
+      expect(client.getFileMetadata).toHaveBeenCalledWith('/a.org', {
+        includeLastModifiedAt: true,
+      });
+      expect(client.getFileMetadata).not.toHaveBeenCalledWith('/b.org', expect.anything());
+
+      finishMetadata({ validator: 'rev-1' });
+      await flushPromises();
+      expect(store.getState().base.get('isLoading').includes('/a.org')).toBe(false);
+    });
+
     it('skips downloading a clean file when its remote revision is unchanged', async () => {
       jest.useFakeTimers();
       const client = {
@@ -107,7 +148,9 @@ describe('org actions', () => {
       store.dispatch(sync({ path }));
       await flushPromises();
 
-      expect(client.getFileMetadata).toHaveBeenCalledWith(path);
+      expect(client.getFileMetadata).toHaveBeenCalledWith(path, {
+        includeLastModifiedAt: true,
+      });
       expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
       expect(store.getState().base.get('isLoading').includes(path)).toBe(false);
     });
@@ -164,6 +207,9 @@ describe('org actions', () => {
       expect(
         store.getState().org.present.getIn(['files', path, 'headers', 0, 'titleLine', 'rawTitle'])
       ).toBe('Remote');
+      expect(store.getState().org.present.getIn(['files', path, 'lastModifiedAt'])).toBe(
+        '2025-12-01T00:00:00.000Z'
+      );
     });
 
     it('saves a validator after refreshing a legacy cache without one', async () => {

@@ -300,7 +300,36 @@ describe('GitLab image attachments', () => {
 
     await expect(client.getFileContentsAndMetadata('/notes/a.org')).resolves.toMatchObject({
       contents: '* A\n',
+      lastModifiedAt: '2026-10-09T10:00:00.000Z',
       remoteValidator: 'commit-id-123',
+    });
+  });
+
+  test('returns the remote commit date when file metadata is requested for display', async () => {
+    const headers = {
+      get: jest.fn((name) => (name === 'x-gitlab-last-commit-id' ? 'commit-id-123' : null)),
+    };
+    globalThis.fetch
+      .mockResolvedValueOnce(response(200, { default_branch: 'main' }))
+      .mockResolvedValueOnce({ ok: true, status: 200, headers })
+      .mockResolvedValueOnce(
+        response(200, {
+          committed_date: '2026-10-09T10:00:00Z',
+          authored_date: '2026-10-09T09:00:00Z',
+        })
+      );
+
+    const client = createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+    await expect(
+      client.getFileMetadata('/notes/a.org', { includeLastModifiedAt: true })
+    ).resolves.toEqual({
+      validator: 'commit-id-123',
+      lastModifiedAt: '2026-10-09T10:00:00.000Z',
     });
   });
 

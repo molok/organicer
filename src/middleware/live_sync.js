@@ -19,10 +19,23 @@ const warnAboutFailedLocalSave = (store, path) => {
 };
 
 export default (store) => (next) => (action) => {
+  const hasLocalEdit = action.dirtying || (action.type === 'SET_DIRTY' && action.isDirty);
+  const actionWithLocalEditTime =
+    hasLocalEdit && !action.localModifiedAt
+      ? { ...action, localModifiedAt: new Date().toISOString() }
+      : action;
+
   // middleware is run before the reducer. to persist the result of the action,
   // save and sync are done in a callback so they happen after the state is changed
   setTimeout(() => {
-    let dirtyFiles = determineAffectedFiles(store.getState().org.present, action);
+    const state = store.getState().org.present;
+    let dirtyFiles = determineAffectedFiles(state, actionWithLocalEditTime);
+    if (actionWithLocalEditTime.type === 'SET_DIRTY' && actionWithLocalEditTime.isDirty) {
+      const path = actionWithLocalEditTime.path || state.get('path');
+      if (path && !dirtyFiles.includes(path)) {
+        dirtyFiles = [...dirtyFiles, path];
+      }
+    }
 
     const onFailure = (path) => warnAboutFailedLocalSave(store, path);
     dirtyFiles.forEach((path) => saveEditedFileDebounced(store.getState, path, onFailure));
@@ -32,5 +45,5 @@ export default (store) => (next) => (action) => {
     }
   }, 0);
 
-  return next(action);
+  return next(actionWithLocalEditTime);
 };

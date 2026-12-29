@@ -58,7 +58,14 @@ export const persistIsDirty = (isDirty, path) => {
 
 // Stores a freshly downloaded or pulled file. `state` is the state
 // before the file is parsed.
-export const saveFileContents = async (state, path, contents, remoteValidator = null) => {
+export const saveFileContents = async (
+  state,
+  path,
+  contents,
+  remoteValidator = null,
+  lastModifiedAt = null,
+  localModifiedAt = null
+) => {
   if (path.startsWith(STATIC_FILE_PREFIX)) {
     return;
   }
@@ -79,6 +86,8 @@ export const saveFileContents = async (state, path, contents, remoteValidator = 
       isDirty: false,
       lastSyncAt: addSeconds(new Date(), 5).toISOString(),
       remoteValidator,
+      lastModifiedAt,
+      localModifiedAt,
     };
     await putFileRecord(record, { protectedPaths: protectedPathsOf(state) });
   } catch (error) {
@@ -101,6 +110,8 @@ const saveFileFromState = (state, path, onFailure) => {
   const isDirty = !!state.org.present.getIn(['files', path, 'isDirty']);
   const lastSyncAt = state.org.present.getIn(['files', path, 'lastSyncAt']);
   const remoteValidator = state.org.present.getIn(['files', path, 'remoteValidator']);
+  const lastModifiedAt = state.org.present.getIn(['files', path, 'lastModifiedAt']);
+  const localModifiedAt = state.org.present.getIn(['files', path, 'localModifiedAt']);
   const record = {
     path,
     contents,
@@ -110,6 +121,11 @@ const saveFileFromState = (state, path, onFailure) => {
       remoteValidator && typeof remoteValidator.toJS === 'function'
         ? remoteValidator.toJS()
         : remoteValidator || null,
+    lastModifiedAt: lastModifiedAt || null,
+    localModifiedAt:
+      localModifiedAt instanceof Date && !isNaN(localModifiedAt)
+        ? localModifiedAt.toISOString()
+        : localModifiedAt || null,
   };
   persistLegacyIsDirty(isDirty, path);
   return putFileRecord(record, { protectedPaths: protectedPathsOf(state) }).catch((error) => {
@@ -162,6 +178,8 @@ const readLegacyFiles = (excludedPaths) => {
       contents: localStorage.getItem(key),
       isDirty: !!isDirty[path],
       lastSyncAt: persistedFiles[path] || null,
+      lastModifiedAt: null,
+      localModifiedAt: null,
     });
   }
   return files;
@@ -222,18 +240,39 @@ export const readCachedFiles = async () => {
 };
 
 export const loadCachedFiles = (state, files = []) => {
-  files.forEach(({ path, contents, isDirty, lastSyncAt, remoteValidator }) => {
-    if (!contents) return;
-    state.org.present = state.org.present.update((org) => parseFile(org, { path, contents }));
-    state.org.present = state.org.present.setIn(
-      ['files', path, 'lastSyncAt'],
-      lastSyncAt ? parseISO(lastSyncAt) : undefined
-    );
-    state.org.present = state.org.present.setIn(['files', path, 'isDirty'], !!isDirty);
-    state.org.present = state.org.present.setIn(
-      ['files', path, 'remoteValidator'],
-      fromJS(remoteValidator || null)
-    );
-  });
+  files.forEach(
+    ({
+      path,
+      contents,
+      isDirty,
+      lastSyncAt,
+      remoteValidator,
+      lastModifiedAt,
+      localModifiedAt,
+      updatedAt,
+    }) => {
+      if (contents == null) return;
+      state.org.present = state.org.present.update((org) =>
+        parseFile(org, { path, contents, remoteValidator, lastModifiedAt, localModifiedAt })
+      );
+      state.org.present = state.org.present.setIn(
+        ['files', path, 'lastSyncAt'],
+        lastSyncAt ? parseISO(lastSyncAt) : undefined
+      );
+      state.org.present = state.org.present.setIn(['files', path, 'isDirty'], !!isDirty);
+      state.org.present = state.org.present.setIn(
+        ['files', path, 'remoteValidator'],
+        fromJS(remoteValidator || null)
+      );
+      state.org.present = state.org.present.setIn(
+        ['files', path, 'lastModifiedAt'],
+        lastModifiedAt || null
+      );
+      state.org.present = state.org.present.setIn(
+        ['files', path, 'localModifiedAt'],
+        localModifiedAt || (isDirty ? updatedAt : null) || null
+      );
+    }
+  );
   return state;
 };

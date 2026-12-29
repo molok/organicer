@@ -654,6 +654,13 @@ Clean cached copies of remotely deleted files are removed; dirty or
 currently open copies are retained and reported for attention.
 Checkpoints stay in this browser; the setting itself follows settings
 sync if =Store settings in sync backend= is enabled.
+While an all-file sync runs, a thin progress strip stays fixed at the
+top of the app without shifting the layout. The file count is shown in
+Settings, where the strip is indeterminate until organice knows which
+files it needs to process. When an Org file is open, its header shows
+the backend's last-modified date, or the local edit date while the file
+has unsynchronized changes. A failed file load is shown explicitly with
+an option to retry.
 
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-sync-all-org-files.png]]
 

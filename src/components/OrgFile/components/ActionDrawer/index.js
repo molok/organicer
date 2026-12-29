@@ -103,7 +103,7 @@ const ActionDrawer = ({
               .includes((path || '').trim())
         );
 
-  const handleSync = () => org.sync({ forceAction: 'manual' });
+  const handleSync = () => org.sync({ forceAction: 'manual', path });
 
   const handleAgendaClick = () => base.activatePopup('agenda');
 

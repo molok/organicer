@@ -820,11 +820,26 @@ class OrgFile extends PureComponent {
     }
 
     if (!!orgFileErrorMessage) {
-      return <div className="error-message-container">{orgFileErrorMessage}</div>;
+      return (
+        <div className="error-message-container" role="alert">
+          <p>{orgFileErrorMessage}</p>
+          <button
+            className="btn"
+            data-testid="org-file-retry"
+            onClick={() => this.props.syncBackend.downloadFile(path)}
+          >
+            Retry loading file
+          </button>
+        </div>
+      );
     }
 
     if (!headers) {
-      return <div />;
+      return (
+        <div className="error-message-container" role="status" aria-live="polite">
+          Loading Org file...
+        </div>
+      );
     }
 
     const keyMap = _.fromPairs(calculateActionedKeybindings(customKeybindings));

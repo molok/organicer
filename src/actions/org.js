@@ -27,10 +27,23 @@ import {
 import { localStorageAvailable, readOpennessState } from '../util/settings_persister';
 import { removeNativeCapture } from '../lib/native_captures';
 
-export const parseFile = (path, contents, remoteValidator = null) => (dispatch, getState) => {
+export const parseFile = (
+  path,
+  contents,
+  remoteValidator = null,
+  lastModifiedAt = null,
+  localModifiedAt = null
+) => (dispatch, getState) => {
   // Asynchronous, never throws: a failed write of the local copy must
   // not fail the sync.
-  const savePromise = saveFileContents(getState(), path, contents, remoteValidator);
+  const savePromise = saveFileContents(
+    getState(),
+    path,
+    contents,
+    remoteValidator,
+    lastModifiedAt,
+    localModifiedAt
+  );
   if (localStorageAvailable && !path.startsWith(STATIC_FILE_PREFIX)) {
     const opennessState = readOpennessState();
     if (!!opennessState) {
@@ -42,6 +55,8 @@ export const parseFile = (path, contents, remoteValidator = null) => (dispatch, 
     path,
     contents,
     remoteValidator,
+    lastModifiedAt,
+    localModifiedAt,
   });
   dispatch(applyOpennessState(path));
   return savePromise;
@@ -51,6 +66,12 @@ export const setLastSyncAt = (lastSyncAt, path) => ({
   type: 'SET_LAST_SYNC_AT',
   path,
   lastSyncAt,
+});
+
+export const setLastModifiedAt = (lastModifiedAt, path) => ({
+  type: 'SET_LAST_MODIFIED_AT',
+  path,
+  lastModifiedAt,
 });
 
 export const setRemoteValidator = (remoteValidator, path) => ({
@@ -100,14 +121,12 @@ export const sync = (options) => (dispatch, getState) => {
   // Don't do anything if the browser is not online. When it gets back
   // from an offline state, a new `sync`action will be triggered then.
   if (getState().base.get('online')) {
-    // If the user hits the 'sync' button, no matter if there's a sync
-    // in progress or if the sync 'should' be debounced, listen to the
-    // user and start a sync.
+    // Manual syncs bypass debounce. A provided path keeps the file
+    // action scoped to the file the user selected.
     if (options.forceAction === 'manual') {
-      console.log('forcing sync');
       const files = getState().org.present.get('files');
-      // sync all files on manual sync
-      files.keySeq().forEach((path) => dispatch(doSync({ ...options, path })));
+      const paths = options.path ? [options.path] : files.keySeq();
+      paths.forEach((path) => dispatch(doSync({ ...options, path })));
     } else {
       syncDebounced(dispatch, getState, options);
     }
@@ -141,18 +160,11 @@ const doSync = ({
     return;
   }
 
-  // Calls do `doSync` are already debounced using a timer, but on big
-  // Org files or slow connections, it's still possible to have
-  // concurrent requests to `doSync` which has no merit. When
-  // `isLoading`, don't trigger another sync in parallel. Instead,
-  // call `syncDebounced` and return immediately. This will
-  // recursively enqueue the request to do a sync until the current
-  // sync is finished. Since it's a debounced call, enqueueing it
-  // recursively is efficient.
-  // That is, unless the user manually hits the 'sync' button
-  // (indicated by `forceAction === 'manual'`). Then, do what the user
-  // requests.
-  if (getState().base.get('isLoading').includes(path) && forceAction !== 'manual') {
+  // Calls to doSync are debounced, but slow connections can still leave
+  // another request in flight. Skip repeated manual clicks; background
+  // edits are queued to push after the current request finishes.
+  if (getState().base.get('isLoading').includes(path)) {
+    if (forceAction === 'manual') return;
     // Since there is a quick succession of debounced requests to
     // synchronize, the user likely is in a undo/redo workflow with
     // potential new changes to the Org file in between. In such a
@@ -190,10 +202,12 @@ const doSync = ({
       .updateFile(path, contents)
       .then(async () => {
         let updatedRemoteValidator = null;
+        let updatedRemoteModifiedAt = null;
         if (typeof client.getFileMetadata === 'function') {
           try {
-            const metadata = await client.getFileMetadata(path);
+            const metadata = await client.getFileMetadata(path, { includeLastModifiedAt: true });
             updatedRemoteValidator = remoteValidatorRecord(client, metadata && metadata.validator);
+            updatedRemoteModifiedAt = metadata && metadata.lastModifiedAt;
           } catch (error) {
             console.warn(`Could not refresh the remote revision for ${path}`, error);
           }
@@ -207,6 +221,7 @@ const doSync = ({
         dispatch(setIsLoading(false, path));
         dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
         dispatch(setRemoteValidator(updatedRemoteValidator, path));
+        dispatch(setLastModifiedAt(updatedRemoteModifiedAt || new Date().toISOString(), path));
 
         // Edits made while the push was in progress are not on the
         // server yet: keep the file unsynced and push them next.
@@ -255,7 +270,9 @@ const doSync = ({
   const pullRemoteFile = (file) => {
     const validator =
       file.remoteValidator || (file.checkedRemoteMetadata && file.checkedRemoteMetadata.validator);
-    dispatch(parseFile(path, file.contents, remoteValidatorRecord(client, validator)));
+    dispatch(
+      parseFile(path, file.contents, remoteValidatorRecord(client, validator), file.lastModifiedAt)
+    );
     dispatch(setDirty(false, path));
     dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
     if (!shouldSuppressMessages) {
@@ -276,7 +293,13 @@ const doSync = ({
     .then(async () => {
       const storedRemoteValidator = await getStoredRemoteValidator();
       if (storedRemoteValidator && typeof client.getFileMetadata === 'function') {
-        const metadata = await client.getFileMetadata(path);
+        const metadata = await client.getFileMetadata(path, {
+          includeLastModifiedAt: !getState().org.present.getIn(['files', path, 'lastModifiedAt']),
+        });
+        if (metadata && metadata.lastModifiedAt) {
+          dispatch(setLastModifiedAt(metadata.lastModifiedAt, path));
+          saveSyncedFile(getState(), path);
+        }
         const isDirty = getState().org.present.getIn(['files', path, 'isDirty']);
         const forcedPullOfDirtyFile = isDirty && forceAction === 'pull';
 
@@ -315,6 +338,10 @@ const doSync = ({
       }
 
       const { lastModifiedAt } = file;
+      if (lastModifiedAt) {
+        dispatch(setLastModifiedAt(lastModifiedAt, path));
+        saveSyncedFile(getState(), path);
+      }
       const isDirty = getState().org.present.getIn(['files', path, 'isDirty']);
       const lastServerModifiedAt = parseISO(lastModifiedAt);
       const lastSyncAt = getState().org.present.getIn(['files', path, 'lastSyncAt']);
@@ -629,8 +656,10 @@ export const restoreUnsyncedLocalCopy = (path) => (dispatch, getState) => {
         path,
         contents: record.contents,
         remoteValidator: record.remoteValidator || null,
+        lastModifiedAt: record.lastModifiedAt || null,
+        localModifiedAt: record.localModifiedAt || record.updatedAt || null,
       });
-      dispatch(dirtyAction(true, path));
+      dispatch(dirtyAction(true, path, record.localModifiedAt || record.updatedAt || null));
       if (record.lastSyncAt) {
         dispatch(setLastSyncAt(parseISO(record.lastSyncAt), path));
       }
@@ -639,15 +668,18 @@ export const restoreUnsyncedLocalCopy = (path) => (dispatch, getState) => {
     .catch(() => false);
 };
 
-export const dirtyAction = (isDirty, path) => ({
+export const dirtyAction = (isDirty, path, localModifiedAt = null) => ({
   type: 'SET_DIRTY',
   isDirty,
   path,
+  localModifiedAt,
 });
 
-export const setDirty = (isDirty, path) => (dispatch, getState) => {
+export const setDirty = (isDirty, path, localModifiedAt = null) => (dispatch, getState) => {
   persistIsDirty(isDirty, path || getState().org.present.get('path'));
-  dispatch(dirtyAction(isDirty, path));
+  dispatch(
+    dirtyAction(isDirty, path, isDirty ? localModifiedAt || new Date().toISOString() : null)
+  );
 };
 
 export const setSelectedDescriptionItemIndex = (itemIndex) => (dispatch) => {

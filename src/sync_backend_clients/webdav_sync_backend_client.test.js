@@ -119,13 +119,15 @@ describe('WebDAV file reads', () => {
     });
   });
 
-  test('does not trust a WebDAV timestamp without an ETag', async () => {
+  test('returns a backend timestamp without treating it as a revision validator', async () => {
     createClient.mockReturnValue({
       stat: () => Promise.resolve({ lastmod: '2026-10-09T10:00:00Z' }),
     });
     const client = createWebDAVSyncBackendClient('https://example.com/webdav', 'u', 'p');
 
-    await expect(client.getFileMetadata('/notes/a.org')).resolves.toBeNull();
+    await expect(client.getFileMetadata('/notes/a.org')).resolves.toEqual({
+      lastModifiedAt: '2026-10-09T10:00:00.000Z',
+    });
   });
 });
 

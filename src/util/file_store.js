@@ -3,7 +3,7 @@
 // files exceed. IndexedDB may use a large share of the free disk space.
 //
 // One record per Org file:
-//   { path, contents, isDirty, lastSyncAt, remoteValidator, updatedAt }
+//   { path, contents, isDirty, lastSyncAt, lastModifiedAt, localModifiedAt, remoteValidator, updatedAt }
 // Contents and the dirty flag live in the same record, so they are always
 // written together. Otherwise unsynced edits could be stored while the
 // flag marking them as unsynced is lost.

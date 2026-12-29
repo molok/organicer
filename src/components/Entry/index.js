@@ -20,6 +20,7 @@ import Settings from '../Settings';
 import KeyboardShortcutsEditor from '../KeyboardShortcutsEditor';
 import CaptureTemplatesEditor from '../CaptureTemplatesEditor';
 import FileSettingsEditor from '../FileSettingsEditor';
+import SyncProgressIndicator from '../SyncProgressIndicator';
 
 import * as syncBackendActions from '../../actions/sync_backend';
 import * as orgActions from '../../actions/org';
@@ -151,6 +152,7 @@ class Entry extends PureComponent {
       theme,
       visualStyle,
       defaultFilePath,
+      syncAllOrgFilesStatus,
     } = this.props;
 
     loadTheme(theme, colorScheme);
@@ -165,6 +167,7 @@ class Entry extends PureComponent {
 
     return (
       <div className={className}>
+        <SyncProgressIndicator status={syncAllOrgFilesStatus} />
         <HeaderBar />
         <LoadingIndicator message={loadingMessage} />
 
@@ -235,6 +238,7 @@ const mapStateToProps = (state) => {
     colorScheme: state.base.get('colorScheme'),
     theme: state.base.get('theme'),
     visualStyle: state.base.get('visualStyle') || 'Modern',
+    syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
     osColorSchemeChangeCount: state.base.get('osColorSchemeChangeCount'),
   };
 };

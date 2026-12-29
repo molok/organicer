@@ -180,8 +180,15 @@ const loadCachedRecord = (dispatch, path, record) => {
     path,
     contents: record.contents,
     remoteValidator: record.remoteValidator || null,
+    lastModifiedAt: record.lastModifiedAt || null,
+    localModifiedAt: record.localModifiedAt || (record.isDirty ? record.updatedAt : null) || null,
   });
-  dispatch({ type: 'SET_DIRTY', path, isDirty: !!record.isDirty });
+  dispatch({
+    type: 'SET_DIRTY',
+    path,
+    isDirty: !!record.isDirty,
+    localModifiedAt: record.localModifiedAt || (record.isDirty ? record.updatedAt : null) || null,
+  });
   if (record.lastSyncAt) {
     dispatch({ type: 'SET_LAST_SYNC_AT', path, lastSyncAt: parseISO(record.lastSyncAt) });
   }
@@ -219,7 +226,12 @@ export const indexOrgFile = async ({
     (record && record.remoteValidator);
   if ((record && record.isDirty) || currentFileIsDirty(getState, path)) {
     if (record && record.isDirty && !currentFileIsDirty(getState, path)) {
-      dispatch({ type: 'SET_DIRTY', path, isDirty: true });
+      dispatch({
+        type: 'SET_DIRTY',
+        path,
+        isDirty: true,
+        localModifiedAt: record.localModifiedAt || record.updatedAt || null,
+      });
     }
     if (remoteChanged) return { unsynced: true, conflict: true };
     if (!checkDirtyRemote) return { unsynced: true };
@@ -276,10 +288,15 @@ export const indexOrgFile = async ({
     retryOptions
   );
   if (!isCurrentRun()) return {};
+  if (!remoteFile || typeof remoteFile.contents !== 'string') {
+    throw new Error('The sync backend returned no file contents.');
+  }
   if (currentFileIsDirty(getState, path)) return { unsynced: true };
 
   const validator = remoteValidatorRecord(client, remoteFile.remoteValidator || metadataValidator);
-  const savePromise = Promise.resolve(dispatch(parseFile(path, remoteFile.contents, validator)));
+  const savePromise = Promise.resolve(
+    dispatch(parseFile(path, remoteFile.contents, validator, remoteFile.lastModifiedAt))
+  );
   pendingSearchIndexWrites.add(savePromise);
   try {
     await savePromise;

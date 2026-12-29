@@ -455,17 +455,19 @@ export default (oauthClient) => {
     // be the same as or later than the author date, that isn't
     // guaranteed since history can be rewritten at will. So we pick
     // the newer of the two.
-    const committed = new Date(body.committed_date);
-    const authored = new Date(body.authored_date);
-    // Use Date objects for comparison, but need to return as strings.
-    return committed > authored ? committed.toISOString() : authored.toISOString();
+    const dates = [body.committed_date, body.authored_date]
+      .map((date) => new Date(date))
+      .filter((date) => !Number.isNaN(date.getTime()));
+    return dates.length
+      ? new Date(Math.max(...dates.map((date) => date.getTime()))).toISOString()
+      : null;
   };
 
   const getFileContentsAndMetadata = async (path, options) => {
     const file = await getRawFile(path, options);
     return {
       contents: file.contents,
-      lastModifiedAt: await getCommitDate(file.commit, options),
+      lastModifiedAt: file.commit ? await getCommitDate(file.commit, options) : null,
       remoteValidator: file.remoteValidator,
     };
   };
@@ -506,14 +508,20 @@ export default (oauthClient) => {
     );
   };
 
-  const getFileMetadata = async (path, options) => {
+  const getFileMetadata = async (path, options = {}) => {
     const response = await getFileMetadataResponse(path, options);
     if (!response) return null;
+    const lastCommitId = response.headers.get('x-gitlab-last-commit-id');
     const validator =
-      response.headers.get('x-gitlab-last-commit-id') ||
+      lastCommitId ||
       response.headers.get('x-gitlab-blob-id') ||
       response.headers.get('x-gitlab-content-sha256');
-    return validator ? { validator } : null;
+    if (!validator) return null;
+    const metadata = { validator };
+    if (options.includeLastModifiedAt && lastCommitId) {
+      metadata.lastModifiedAt = await getCommitDate(lastCommitId, options);
+    }
+    return metadata;
   };
 
   const doCommit = async (action) => {

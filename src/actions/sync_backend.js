@@ -2,6 +2,7 @@ import { ActionCreators } from 'redux-undo';
 
 import { setLoadingMessage, hideLoadingMessage, clearModalStack, setIsLoading } from './base';
 import {
+  clearOrgFileErrorMessage,
   parseFile,
   releaseNativeCaptureForFile,
   reportFileError,
@@ -243,56 +244,78 @@ export const pushBackup = (pathOrFileId, contents) => {
   };
 };
 
-export const downloadFile = (path) => {
-  return (dispatch, getState) => {
-    dispatch(setLoadingMessage(`Downloading file ...`));
-    restoreUnsyncedLocalCopy(path)(dispatch, getState).then((restored) => {
-      // The file may have been loaded with unsynced edits, by this call
-      // or by another one (e.g. `OrgFile` and `Entry` both download the
-      // opened file if it is also loaded on startup).
+const hasUnsyncedEdits = (state, path) => !!state.org.present.getIn(['files', path, 'isDirty']);
+
+const inFlightFileDownloads = new window.Map();
+
+export const downloadFile = (path) => (dispatch, getState) => {
+  if (inFlightFileDownloads.has(path)) {
+    return inFlightFileDownloads.get(path);
+  }
+
+  dispatch(setLoadingMessage('Downloading file ...'));
+  dispatch(setIsLoading(true, path));
+  dispatch(clearOrgFileErrorMessage(path));
+
+  const download = (async () => {
+    try {
+      const restored = await restoreUnsyncedLocalCopy(path)(dispatch, getState);
       if (
         restored ||
         hasUnsyncedEdits(getState(), path) ||
         getState().org.present.hasIn(['files', path, 'headers'])
       ) {
         dispatch(hideLoadingMessage());
-        dispatch(sync({ path }));
-      } else {
-        dispatch(fetchFile(path));
-      }
-    });
-  };
-};
-
-const hasUnsyncedEdits = (state, path) => !!state.org.present.getIn(['files', path, 'isDirty']);
-
-const fetchFile = (path) => {
-  return (dispatch, getState) => {
-    const client = getState().syncBackend.get('client');
-    client
-      .getFileContentsAndMetadata(path)
-      .then(({ contents, remoteValidator }) => {
-        dispatch(hideLoadingMessage());
-        if (hasUnsyncedEdits(getState(), path)) {
-          // Unsynced edits were loaded while downloading: sync them
-          // instead of replacing them with the remote version.
-          dispatch(sync({ path }));
-          return;
-        }
-        dispatch(pushBackup(path, contents));
-        dispatch(parseFile(path, contents, remoteValidatorRecord(client, remoteValidator)));
-        dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
-        dispatch(setDirty(false, path));
-        dispatch(ActionCreators.clearHistory());
-      })
-      .catch((error) => {
-        console.error(`Downloading ${path} failed`, error);
-        dispatch(hideLoadingMessage());
         dispatch(setIsLoading(false, path));
-        dispatch(reportFileError(path, 'load', error));
-        dispatch(releaseNativeCaptureForFile(path));
-      });
-  };
+        return dispatch(sync({ path }));
+      }
+
+      const client = getState().syncBackend.get('client');
+      if (!client || typeof client.getFileContentsAndMetadata !== 'function') {
+        throw new Error('No sync backend is available to load this file.');
+      }
+
+      const file = await client.getFileContentsAndMetadata(path);
+      if (!file || typeof file.contents !== 'string') {
+        throw new Error('The sync backend returned no file contents.');
+      }
+
+      dispatch(hideLoadingMessage());
+      if (hasUnsyncedEdits(getState(), path)) {
+        dispatch(setIsLoading(false, path));
+        dispatch(sync({ path }));
+        return;
+      }
+
+      dispatch(pushBackup(path, file.contents));
+      await dispatch(
+        parseFile(
+          path,
+          file.contents,
+          remoteValidatorRecord(client, file.remoteValidator),
+          file.lastModifiedAt
+        )
+      );
+      dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
+      dispatch(setDirty(false, path));
+      dispatch(setIsLoading(false, path));
+      dispatch(clearOrgFileErrorMessage(path));
+      dispatch(ActionCreators.clearHistory());
+    } catch (error) {
+      console.error(`Downloading ${path} failed`, error);
+      dispatch(hideLoadingMessage());
+      dispatch(setIsLoading(false, path));
+      dispatch(reportFileError(path, 'load', error));
+      dispatch(releaseNativeCaptureForFile(path));
+    }
+  })();
+
+  inFlightFileDownloads.set(path, download);
+  return download.finally(() => {
+    if (inFlightFileDownloads.get(path) === download) {
+      inFlightFileDownloads.delete(path);
+    }
+  });
 };
 
 /**

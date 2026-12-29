@@ -20,7 +20,6 @@ import { List } from 'immutable';
 import _ from 'lodash';
 import classNames from 'classnames';
 import { format, isValid } from 'date-fns';
-import { customFormatDistanceToNow } from '../../lib/org_utils';
 
 class HeaderBar extends PureComponent {
   constructor(props) {
@@ -185,10 +184,10 @@ class HeaderBar extends PureComponent {
   }
 
   renderTitle() {
-    const titleContainerWithText = (text, showLastSync = false) => (
+    const titleContainerWithText = (text, showLastModified = false) => (
       <div className="header-bar__title" onClick={this.handleHeaderBarTitleClick}>
         <span className="header-bar__title-text">{text}</span>
-        {showLastSync && this.renderLastSync()}
+        {showLastModified && this.renderLastModified()}
       </div>
     );
 
@@ -224,20 +223,22 @@ class HeaderBar extends PureComponent {
     );
   }
 
-  renderLastSync() {
-    const date = this.props.lastSyncAt
-      ? this.props.lastSyncAt instanceof Date
-        ? this.props.lastSyncAt
-        : new Date(this.props.lastSyncAt)
-      : null;
+  renderLastModified() {
+    const { isDirty, lastModifiedAt, localModifiedAt } = this.props;
+    const timestamp = isDirty ? localModifiedAt : lastModifiedAt;
+    const date = timestamp instanceof Date ? timestamp : timestamp ? new Date(timestamp) : null;
 
     if (!date || !isValid(date)) {
       return null;
     }
 
     return (
-      <span className="header-bar__last-sync" title={format(date, 'PPpp')}>
-        Synced {customFormatDistanceToNow(date)}
+      <span
+        className="header-bar__last-modified"
+        title={format(date, 'PPpp')}
+        data-testid="header-file-modified-at"
+      >
+        {isDirty ? 'Local edit' : 'Modified'}: {format(date, 'PP')}
       </span>
     );
   }
@@ -376,7 +377,9 @@ const mapStateToProps = (state) => {
     activeModalPage: state.base.get('modalPageStack', List()).last(),
     shouldShowTitleInOrgFile: state.base.get('shouldShowTitleInOrgFile'),
     path,
-    lastSyncAt: state.org.present.getIn(['files', path, 'lastSyncAt']),
+    isDirty: state.org.present.getIn(['files', path, 'isDirty']),
+    lastModifiedAt: state.org.present.getIn(['files', path, 'lastModifiedAt']),
+    localModifiedAt: state.org.present.getIn(['files', path, 'localModifiedAt']),
     visualStyle: state.base.get('visualStyle') || 'Modern',
     isUndoEnabled: state.org.past.length > 0,
     isRedoEnabled: state.org.future.length > 0,

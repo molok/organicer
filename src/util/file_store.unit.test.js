@@ -410,6 +410,30 @@ describe('reading local copies at startup', () => {
     );
   });
 
+  test('loads empty cached files and both remote and local modification timestamps', () => {
+    const state = readInitialState();
+    const lastModifiedAt = '2026-10-09T10:00:00.000Z';
+    const localModifiedAt = '2026-10-10T11:00:00.000Z';
+
+    loadCachedFiles(state, [
+      { path: '/empty.org', contents: '', isDirty: false, lastModifiedAt },
+      {
+        path: '/dirty.org',
+        contents: '* Local\n',
+        isDirty: true,
+        lastModifiedAt,
+        localModifiedAt,
+      },
+    ]);
+
+    expect(state.org.present.hasIn(['files', '/empty.org', 'headers'])).toBe(true);
+    expect(state.org.present.getIn(['files', '/empty.org', 'lastModifiedAt'])).toBe(lastModifiedAt);
+    expect(state.org.present.getIn(['files', '/dirty.org', 'lastModifiedAt'])).toBe(lastModifiedAt);
+    expect(state.org.present.getIn(['files', '/dirty.org', 'localModifiedAt'])).toBe(
+      localModifiedAt
+    );
+  });
+
   test('prunes fold state of files that are neither configured nor cached', async () => {
     setLegacyFile('/cached.org', '* A');
     localStorage.setItem('fileSettings', JSON.stringify([{ path: '/configured.org' }]));
@@ -431,18 +455,22 @@ describe('saving local copies', () => {
   test('a downloaded file replaces the local copy of a loaded file', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* old', isDirty: true });
     const remoteValidator = { namespace: 'GitLab:test-project', value: 'rev-123' };
+    const lastModifiedAt = '2026-10-09T10:00:00.000Z';
 
     await saveFileContents(
       stateWith({ loadedPaths: ['/a.org'] }),
       '/a.org',
       '* remote',
-      remoteValidator
+      remoteValidator,
+      lastModifiedAt
     );
 
     expect(await fileStore.getFileRecord('/a.org')).toMatchObject({
       contents: '* remote',
       isDirty: false,
       remoteValidator,
+      lastModifiedAt,
+      localModifiedAt: null,
     });
   });
 
@@ -570,13 +598,22 @@ describe('opening a file whose unsynced local copy was not loaded', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(client.getFileContents).not.toHaveBeenCalled();
-    expect(actions).toContainEqual({
-      type: 'PARSE_FILE',
-      path: '/a.org',
-      contents: '* Unsynced edits\n',
-      remoteValidator: null,
-    });
-    expect(actions).toContainEqual({ type: 'SET_DIRTY', isDirty: true, path: '/a.org' });
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        type: 'PARSE_FILE',
+        path: '/a.org',
+        contents: '* Unsynced edits\n',
+        remoteValidator: null,
+      })
+    );
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        type: 'SET_DIRTY',
+        isDirty: true,
+        path: '/a.org',
+        localModifiedAt: expect.any(String),
+      })
+    );
     expect(await fileStore.getFileRecord('/a.org')).toMatchObject({
       contents: '* Unsynced edits\n',
       isDirty: true,
@@ -678,5 +715,51 @@ describe('downloads with the real store', () => {
 
     expect(titlesOf(store, '/a.org')).toEqual(['Unsynced edits']);
     expect(store.getState().org.present.getIn(['files', '/a.org', 'isDirty'])).toBe(true);
+  });
+
+  test('coalesces concurrent remote downloads for the same file', async () => {
+    let finishDownload;
+    const client = {
+      type: 'GitLab',
+      getFileContentsAndMetadata: jest.fn(
+        () =>
+          new Promise((resolve) => {
+            finishDownload = resolve;
+          })
+      ),
+    };
+    const store = createRealStore(client);
+
+    const firstDownload = store.dispatch(downloadFile('/a.org'));
+    const secondDownload = store.dispatch(downloadFile('/a.org'));
+    await wait(50);
+
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledTimes(1);
+    finishDownload({
+      contents: '* Remote\n',
+      lastModifiedAt: '2026-10-09T10:00:00.000Z',
+    });
+    await Promise.all([firstDownload, secondDownload]);
+
+    expect(titlesOf(store, '/a.org')).toEqual(['Remote']);
+  });
+
+  test('shows a load error when the backend throws before returning a promise', async () => {
+    const client = {
+      getFileContentsAndMetadata: jest.fn(() => {
+        throw new Error('request setup failed');
+      }),
+    };
+    const store = createRealStore(client);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await store.dispatch(downloadFile('/a.org'));
+
+    expect(store.getState().org.present.get('orgFileErrorPath')).toBe('/a.org');
+    expect(store.getState().org.present.get('orgFileErrorMessage')).toContain(
+      'Could not load /a.org'
+    );
+    expect(store.getState().org.present.hasIn(['files', '/a.org', 'headers'])).toBe(false);
+    expect(store.getState().base.get('isLoading').includes('/a.org')).toBe(false);
   });
 });

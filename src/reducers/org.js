@@ -65,7 +65,7 @@ import { formatTextWrap } from '../util/misc';
 import { applyFileSettingsFromConfig } from '../util/settings_persister';
 
 export const parseFile = (state, action) => {
-  const { path, contents, remoteValidator } = action;
+  const { path, contents, remoteValidator, lastModifiedAt = null, localModifiedAt = null } = action;
 
   const parsedFile = parseOrg(contents);
 
@@ -75,7 +75,9 @@ export const parseFile = (state, action) => {
     .setIn(['files', path, 'fileConfigLines'], parsedFile.get('fileConfigLines'))
     .setIn(['files', path, 'linesBeforeHeadings'], parsedFile.get('linesBeforeHeadings'))
     .setIn(['files', path, 'activeClocks'], parsedFile.get('activeClocks'))
-    .setIn(['files', path, 'remoteValidator'], fromJS(remoteValidator || null));
+    .setIn(['files', path, 'remoteValidator'], fromJS(remoteValidator || null))
+    .setIn(['files', path, 'lastModifiedAt'], lastModifiedAt)
+    .setIn(['files', path, 'localModifiedAt'], localModifiedAt);
 };
 
 const removeOrgFileFromState = (state, action) => state.deleteIn(['files', action.path]);
@@ -736,7 +738,10 @@ const setOpennessState = (state, action) => {
   return state.setIn(['opennessState', path], fromJS(opennessState));
 };
 
-const setDirty = (state, action) => state.set('isDirty', action.isDirty);
+const setDirty = (state, action) =>
+  state
+    .set('isDirty', action.isDirty)
+    .set('localModifiedAt', action.isDirty ? action.localModifiedAt || null : null);
 
 const setSelectedTableId = (state, action) => state.set('selectedTableId', action.tableId);
 
@@ -1399,6 +1404,7 @@ const moveListSubtreeRight = (state) => {
 };
 
 const setLastSyncAt = (state, action) => state.set('lastSyncAt', action.lastSyncAt);
+const setLastModifiedAt = (state, action) => state.set('lastModifiedAt', action.lastModifiedAt);
 const setRemoteValidator = (state, action) =>
   state.set('remoteValidator', fromJS(action.remoteValidator || null));
 
@@ -2028,6 +2034,10 @@ const reducer = (state, action) => {
       return action.path
         ? reduceInFile(state, action, action.path)(setLastSyncAt)
         : inFile(setLastSyncAt);
+    case 'SET_LAST_MODIFIED_AT':
+      return action.path
+        ? reduceInFile(state, action, action.path)(setLastModifiedAt)
+        : inFile(setLastModifiedAt);
     case 'SET_REMOTE_VALIDATOR':
       return reduceInFile(state, action, action.path)(setRemoteValidator);
     case 'SET_HEADER_TAGS':
@@ -2088,7 +2098,9 @@ const reducer = (state, action) => {
 export default (state = Map(), action) => {
   const affectedFiles = determineAffectedFiles(state, action);
   affectedFiles.forEach((path) => {
-    state = state.setIn(['files', path, 'isDirty'], true);
+    state = state
+      .setIn(['files', path, 'isDirty'], true)
+      .setIn(['files', path, 'localModifiedAt'], action.localModifiedAt || null);
   });
 
   state = reducer(state, action);

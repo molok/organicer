@@ -271,8 +271,15 @@ const Settings = ({
           </div>
           {syncAllOrgFilesStatus && syncAllOrgFilesStatus.get('status') === 'running' && (
             <div className="setting-label__description" data-testid="sync-all-org-files-status">
-              Checking Org files: {syncAllOrgFilesStatus.get('completed', 0)}/
-              {syncAllOrgFilesStatus.get('total', 0)}
+              {syncAllOrgFilesStatus.get('stage') === 'indexing' &&
+              syncAllOrgFilesStatus.get('total', 0) > 0
+                ? `Checking Org files: ${syncAllOrgFilesStatus.get(
+                    'completed',
+                    0
+                  )}/${syncAllOrgFilesStatus.get('total')}`
+                : syncAllOrgFilesStatus.get('stage') === 'discovering'
+                ? 'Discovering remote Org files...'
+                : 'Checking sync backend...'}
             </div>
           )}
           {syncAllOrgFilesStatus &&

@@ -211,7 +211,16 @@ export default () => {
     }
     const commits = await response.json();
     const latestCommit = Array.isArray(commits) ? commits[0] : null;
-    return latestCommit && latestCommit.sha ? { validator: latestCommit.sha } : null;
+    if (!latestCommit || !latestCommit.sha) return null;
+    const lastModifiedAt =
+      (latestCommit.commit &&
+        ((latestCommit.commit.committer && latestCommit.commit.committer.date) ||
+          (latestCommit.commit.author && latestCommit.commit.author.date))) ||
+      null;
+    return {
+      validator: latestCommit.sha,
+      ...(lastModifiedAt ? { lastModifiedAt } : {}),
+    };
   };
 
   const getDirectoryListing = async (path) => {
