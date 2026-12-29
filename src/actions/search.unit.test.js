@@ -846,11 +846,39 @@ describe('keep all Org files synchronized', () => {
     await store.dispatch(syncAllOrgFiles());
 
     expect(client.getRepositorySnapshot).toHaveBeenCalledTimes(2);
+    expect(client.getRepositoryChanges).toHaveBeenCalledTimes(2);
     expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-1' });
     expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('attention');
     expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
       'branch changed during synchronization'
     );
+  });
+
+  test('advances the checkpoint when only non-Org settings change during synchronization', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest
+        .fn()
+        .mockResolvedValueOnce({ branch: 'main', sha: 'head-1' })
+        .mockResolvedValueOnce({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({ complete: true, changes: [] }),
+      getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    const store = createStoreWithClient(client);
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).toHaveBeenCalledWith('head-1', 'head-2', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-2' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('up-to-date');
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'checkpointSaved'])).toBe(true);
   });
 
   test('falls back to a full scan when GitLab comparison is incomplete', async () => {

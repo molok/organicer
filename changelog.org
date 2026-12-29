@@ -58,6 +58,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - The all-Org sync setting now saves each visited folder listing along with file contents, so cached Org files can be reached from the File Browser without a network connection. Existing GitLab checkpoints get a one-time listing backfill without rechecking file contents.
 *** Backfill modification dates for cached GitLab files
     - A one-time metadata-only pass fills missing commit dates for cached files without downloading their contents again, so dates are available when those files are opened offline.
+*** Avoid false checkpoint warnings when settings change during sync
+    - If the GitLab branch moves only for changes outside the active Org-file scope, all-file sync now verifies those commits and can advance its checkpoint without reporting an interruption.
 
 * [2026-12-28 Mon]
 ** Added

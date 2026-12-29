@@ -487,6 +487,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   if (!isCurrentRun()) return;
 
   let checkpointSaved = false;
+  let checkpointSnapshot = snapshot;
   if (snapshot && issueCount === 0 && conflictPaths.length === 0) {
     try {
       const finalSnapshot = await retryOnTooManyRequests(
@@ -494,10 +495,29 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         retryOptions
       );
       if (!isCurrentRun()) return;
-      if (finalSnapshot.branch === snapshot.branch && finalSnapshot.sha === snapshot.sha) {
+      let canAdvanceCheckpoint =
+        finalSnapshot.branch === snapshot.branch && finalSnapshot.sha === snapshot.sha;
+      if (finalSnapshot.branch === snapshot.branch && finalSnapshot.sha !== snapshot.sha) {
+        // Settings commits can move the branch without changing in-scope Org files.
+        const finalComparison = await retryOnTooManyRequests(
+          () => client.getRepositoryChanges(snapshot.sha, finalSnapshot.sha, { signal }),
+          retryOptions
+        );
+        if (!isCurrentRun()) return;
+        canAdvanceCheckpoint =
+          !!finalComparison &&
+          finalComparison.complete &&
+          Array.isArray(finalComparison.changes) &&
+          !finalComparison.changes.some((change) =>
+            isPathInOrgSyncFolderScope(change.path, folderScope)
+          );
+      }
+
+      if (canAdvanceCheckpoint) {
+        checkpointSnapshot = finalSnapshot;
         checkpointSaved = !!saveOrgSyncCheckpoint(client, {
-          branch: snapshot.branch,
-          sha: snapshot.sha,
+          branch: checkpointSnapshot.branch,
+          sha: checkpointSnapshot.sha,
           scopeKey: scopeFingerprint,
           completedAt: new Date().toISOString(),
           offlineListingCacheVersion: OFFLINE_LISTING_CACHE_VERSION,
@@ -564,7 +584,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   updateStatus({
     status,
     mode: fullScan ? 'full' : 'incremental',
-    sha: snapshot && snapshot.sha,
+    sha: checkpointSaved ? checkpointSnapshot.sha : snapshot && snapshot.sha,
     checkedAt: new Date().toISOString(),
     completed,
     total,

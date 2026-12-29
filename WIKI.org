@@ -815,13 +815,16 @@ Add a persistent, off-by-default setting that indexes the remote Org
 inventory after sign-in/configuration, on reconnect, and when the app becomes
 visible. Keep repository checkpoints local to each browser because they only
 describe that device's cache. For GitLab, save the default branch and commit
-SHA only after a complete scan and a second head check confirms that the
-branch did not move. If the SHA is unchanged, skip directory and file
-requests. Otherwise, compare the two commits and process only changed
-=.org= paths. Fall back to a full scan when no checkpoint exists or compare
-data is incomplete or unavailable. If the branch moves before final
-verification or dirty files conflict, retain the old checkpoint so the next
-check reconciles from the last fully applied revision.
+SHA only after a complete scan and a second head check. If the SHA is
+unchanged, skip directory and file requests. Otherwise, compare the two
+commits and process only changed =.org= paths. If the branch moves during
+reconciliation, compare the scanned and final commits too; advance to the
+final SHA when the comparison is complete and contains no in-scope Org-file
+changes (for example, when only settings were committed). Otherwise retain
+the old checkpoint. Fall back to a full scan when no checkpoint exists or
+compare data is incomplete or unavailable. Dirty-file conflicts also retain
+the old checkpoint so the next check reconciles from the last fully applied
+revision.
 
 Backends without repository snapshots keep the same opt-in behavior but use
 recursive directory discovery and per-file validators. A changed or incomplete

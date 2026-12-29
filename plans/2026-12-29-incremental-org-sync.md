@@ -22,9 +22,10 @@ files current without repeating that work when the repository has not changed.
   directory discovery and per-file metadata requests. If it changed, compare
   the saved and current commits and process only changed `.org` paths.
 - If there is no checkpoint or comparison is incomplete/unavailable, use a
-  full remote Org-file scan. If the branch moves during the scan or
-  reconciliation reports an unresolved conflict, keep the old checkpoint so
-  the next check can retry from the last fully reconciled commit.
+  full remote Org-file scan. If the branch moves during reconciliation, compare
+  the scanned and final commits; advance to the final commit only when there are
+  no in-scope Org-file changes. Otherwise keep the old checkpoint. Unresolved
+  conflicts also keep the old checkpoint.
 - For backends without a repository snapshot API, keep the same setting and
   use a recursive listing plus per-file validators as the safe fallback.
 - Preserve dirty local copies. Local-only edits remain pending push; a remote
@@ -38,7 +39,8 @@ files current without repeating that work when the repository has not changed.
 ## Verification
 
 - Test GitLab head-SHA no-op, changed-path comparison, filtering, incomplete
-  comparisons, branch movement during a run, and checkpoint persistence.
+  comparisons, branch movement with and without in-scope Org-file changes, and
+  checkpoint persistence.
 - Test full-scan fallback, local dirty-copy preservation, and no checkpoint
   advancement for unresolved conflicts.
 - Add an authenticated E2E flow that enables the setting, verifies initial
