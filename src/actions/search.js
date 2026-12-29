@@ -7,7 +7,11 @@ import {
   remoteValidatorMatches,
   remoteValidatorRecord,
 } from '../util/remote_file_validator';
-import { createRateLimitGate, retryOnTooManyRequests } from '../util/rate_limit_retry';
+import {
+  createRateLimitGate,
+  DEFAULT_GITLAB_429_BACKOFF_MS,
+  retryOnTooManyRequests,
+} from '../util/rate_limit_retry';
 import {
   isPathWithinGlobalSearchRoot,
   normalizeGlobalSearchRoot,
@@ -369,12 +373,14 @@ const runSearchIndex = async ({ dispatch, getState, runId, client, signal, rootP
       rateLimitedRequests,
     });
   };
+  const gitLabBackoffMs =
+    client && client.type === 'GitLab' ? DEFAULT_GITLAB_429_BACKOFF_MS : undefined;
   const retryOptions = {
     signal,
     rateLimitGate,
     // GitLab.com may omit Retry-After from its CORS-exposed headers.
-    initialBackoffMs: client && client.type === 'GitLab' ? 60000 : undefined,
-    maxBackoffMs: client && client.type === 'GitLab' ? 60000 : undefined,
+    initialBackoffMs: gitLabBackoffMs,
+    maxBackoffMs: gitLabBackoffMs,
     onRetry: () => {
       rateLimitedRequests += 1;
       updateRateLimitProgress();

@@ -35,6 +35,49 @@ describe('GitLab request pacer', () => {
     expect(fetchImplementation).toHaveBeenCalledTimes(2);
   });
 
+  test('pauses queued API requests for GitLab Retry-After after a 429', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: 429,
+        headers: { get: (name) => (name.toLowerCase() === 'retry-after' ? '5' : null) },
+      })
+      .mockResolvedValue({ status: 200 });
+    const pacedFetch = createGitLabRequestPacedFetch(fetchImplementation, () => 60);
+    const limitedRequest = pacedFetch('/limited');
+    const queuedRequest = pacedFetch('/queued');
+
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(limitedRequest).resolves.toMatchObject({ status: 429 });
+    expect(fetchImplementation).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(fetchImplementation).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(queuedRequest).resolves.toMatchObject({ status: 200 });
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+  });
+
+  test('uses a shared fallback pause when Retry-After is not exposed', async () => {
+    jest.useFakeTimers({ now: 0 });
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 429, headers: { get: () => null } })
+      .mockResolvedValue({ status: 200 });
+    const pacedFetch = createGitLabRequestPacedFetch(fetchImplementation, () => 60);
+    const limitedRequest = pacedFetch('/limited');
+    const queuedRequest = pacedFetch('/queued');
+
+    await jest.advanceTimersByTimeAsync(0);
+    await limitedRequest;
+    await jest.advanceTimersByTimeAsync(59999);
+    expect(fetchImplementation).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(queuedRequest).resolves.toMatchObject({ status: 200 });
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+  });
+
   test('does not send a queued request after its signal is aborted', async () => {
     jest.useFakeTimers({ now: 0 });
     const fetchImplementation = jest.fn().mockResolvedValue({ ok: true });

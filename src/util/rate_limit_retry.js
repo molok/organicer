@@ -2,6 +2,7 @@ const MAX_RETRY_AFTER_MS = 5 * 60 * 1000;
 const MAX_RETRIES = 3;
 const INITIAL_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8000;
+export const DEFAULT_GITLAB_429_BACKOFF_MS = 60000;
 
 const statusFromMessage = (error) => {
   const message = error && error.message;

@@ -4,7 +4,7 @@
 import { Map, fromJS } from 'immutable';
 import { curry, forEach } from 'lodash/fp';
 import generateId from '../lib/id_generator';
-import reducer from './org';
+import reducer, { determineIncludedFiles, filesForSearch } from './org';
 import rootReducer from './index';
 import * as types from '../actions/org';
 import { parseOrg } from '../lib/parse_org';
@@ -19,6 +19,36 @@ import thunk from 'redux-thunk';
 import readFixture from '../../test_helpers/index';
 
 describe('org reducer', () => {
+  it('does not create a file entry for edits when no file is open', () => {
+    const state = readInitialState().org.present.set('files', Map()).set('path', null);
+    const nextState = reducer(state, {
+      type: 'SELECT_HEADER',
+      headerId: null,
+      dirtying: true,
+    });
+
+    expect(nextState.get('files').has(null)).toBe(false);
+  });
+
+  it('ignores files without a path when selecting files to include', () => {
+    const files = Map([
+      [null, fromJS({ headers: [] })],
+      ['/current.org', fromJS({ headers: [] })],
+    ]);
+
+    const includedFiles = determineIncludedFiles(
+      files,
+      fromJS([]),
+      '/current.org',
+      'includeInSearch',
+      false
+    );
+
+    expect(includedFiles.has(null)).toBe(false);
+    expect(includedFiles.has('/current.org')).toBe(true);
+    expect(filesForSearch(files, fromJS([]), '/current.org', true).has(null)).toBe(false);
+  });
+
   // Given a `header`, return its `title` and `nestingLevel`.
   function extractTitleAndNesting(header) {
     return [header.getIn(['titleLine', 'rawTitle']), header.get('nestingLevel')];

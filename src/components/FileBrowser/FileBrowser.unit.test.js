@@ -64,6 +64,29 @@ test('shows inline placeholders for a first directory load', () => {
   expect(container.textContent).not.toContain('Getting listing');
 });
 
+test('shows a concise offline notice with the exact saved time', () => {
+  const { getByText } = render(
+    <MemoryRouter>
+      <FileBrowserView
+        path="/notes"
+        currentPath="/notes"
+        listing={fromJS([])}
+        hasMore={false}
+        isLoadingMore={false}
+        offline={Map({
+          savedAt: '2026-01-02T03:04:05',
+          availablePaths: Set(),
+        })}
+        isOnline={false}
+        syncBackendType="WebDAV"
+        syncBackend={{ getDirectoryListing: jest.fn() }}
+      />
+    </MemoryRouter>
+  );
+
+  expect(getByText('Offline; saved at 2026-01-02 03:04:05.')).toBeTruthy();
+});
+
 test('shows offline availability and sync scope on Org file rows', () => {
   const { getByRole } = render(
     <MemoryRouter>

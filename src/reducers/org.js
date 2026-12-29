@@ -64,8 +64,11 @@ import generateId from '../lib/id_generator';
 import { formatTextWrap } from '../util/misc';
 import { applyFileSettingsFromConfig } from '../util/settings_persister';
 
+const isValidFilePath = (path) => typeof path === 'string' && path.length > 0;
+
 export const parseFile = (state, action) => {
   const { path, contents, remoteValidator, lastModifiedAt = null, localModifiedAt = null } = action;
+  if (!isValidFilePath(path)) return state;
 
   const parsedFile = parseOrg(contents);
 
@@ -1569,28 +1572,30 @@ export const updateLogEntryTime = (state, action) => {
 };
 
 export const determineIncludedFiles = (files, fileSettings, path, settingValue, includeByDefault) =>
-  files.mapEntries(([filePath, file]) => [
-    filePath,
-    file.update('headers', (headers) => {
-      const fileSetting = fileSettings.find((setting) => filePath === setting.get('path'));
-      // always include the viewed file
-      if (path === filePath) {
-        return headers;
-      } else if (fileSetting) {
-        if (fileSetting.get(settingValue)) {
+  files
+    .filter((_file, filePath) => isValidFilePath(filePath))
+    .mapEntries(([filePath, file]) => [
+      filePath,
+      file.update('headers', (headers) => {
+        const fileSetting = fileSettings.find((setting) => filePath === setting.get('path'));
+        // always include the viewed file
+        if (path === filePath) {
           return headers;
-        } else {
+        } else if (fileSetting) {
+          if (fileSetting.get(settingValue)) {
+            return headers;
+          } else {
+            return List();
+          }
+        } else if (filePath.startsWith(STATIC_FILE_PREFIX)) {
+          // never include static files
           return List();
+        } else {
+          // if no setting exists
+          return includeByDefault ? headers : List();
         }
-      } else if (filePath.startsWith(STATIC_FILE_PREFIX)) {
-        // never include static files
-        return List();
-      } else {
-        // if no setting exists
-        return includeByDefault ? headers : List();
-      }
-    }),
-  ]);
+      }),
+    ]);
 
 export const filesForSearch = (
   files,
@@ -1605,6 +1610,7 @@ export const filesForSearch = (
 
   return files.filter(
     (_file, filePath) =>
+      isValidFilePath(filePath) &&
       isPathWithinGlobalSearchRoot(filePath, searchRootPath) &&
       (filePath === path || (!filePath.startsWith(STATIC_FILE_PREFIX) && /\.org$/i.test(filePath)))
   );
@@ -1855,6 +1861,7 @@ const deleteBookmark = (state, { context, bookmark }) => {
 };
 
 const addNewFile = (state, { path, content }) => {
+  if (!isValidFilePath(path)) return state;
   const parsedFile = parseOrg(content);
 
   return state
@@ -1890,6 +1897,7 @@ const restoreFileSettings = (state, action) => {
 };
 
 const reduceInFile = (state, action, path) => (func, ...args) => {
+  if (!isValidFilePath(path)) return state;
   return state.updateIn(['files', path], (file) => func(file ? file : Map(), action, ...args));
 };
 
@@ -1955,6 +1963,7 @@ const reducer = (state, action) => {
     case 'MOVE_SUBTREE_RIGHT':
       return inFile(moveSubtreeRight);
     case 'REFILE_SUBTREE':
+      if (!isValidFilePath(action.sourcePath) || !isValidFilePath(action.targetPath)) return state;
       return refileSubtree(state, action);
     case 'HEADER_ADD_NOTE':
       return inFile(addNote);
@@ -2116,20 +2125,17 @@ export default (state = Map(), action) => {
 export const determineAffectedFiles = (state, action) => {
   if (action.dirtying) {
     if (action.type === 'REFILE_SUBTREE') {
-      return [action.sourcePath, action.targetPath];
+      return isValidFilePath(action.sourcePath) && isValidFilePath(action.targetPath)
+        ? [action.sourcePath, action.targetPath]
+        : [];
     } else if (action.type === 'INSERT_CAPTURE' || action.type === 'INSERT_CAPTURE_FROM_HEADER') {
       const captureTarget = action.template.get('file');
-      if (captureTarget) {
-        return [captureTarget];
-      } else {
-        return [state.get('path')];
-      }
-    } else {
-      return [state.get('path')];
+      const path = captureTarget || state.get('path');
+      return isValidFilePath(path) ? [path] : [];
     }
-  } else {
-    return [];
   }
+  const path = state.get('path');
+  return action.dirtying && isValidFilePath(path) ? [path] : [];
 };
 
 /**

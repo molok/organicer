@@ -251,7 +251,7 @@ export const loadCachedFiles = (state, files = []) => {
       localModifiedAt,
       updatedAt,
     }) => {
-      if (contents == null) return;
+      if (contents == null || typeof path !== 'string' || path.length === 0) return;
       state.org.present = state.org.present.update((org) =>
         parseFile(org, { path, contents, remoteValidator, lastModifiedAt, localModifiedAt })
       );

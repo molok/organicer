@@ -1,5 +1,6 @@
 import {
   createRateLimitGate,
+  DEFAULT_GITLAB_429_BACKOFF_MS,
   httpStatusCode,
   retryOnTooManyRequests,
 } from '../util/rate_limit_retry';
@@ -106,11 +107,13 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     !!getState().base.get('shouldSyncAllOrgFiles');
   const rateLimitGate = createRateLimitGate();
   let rateLimitedRequests = 0;
+  const gitLabBackoffMs =
+    client && client.type === 'GitLab' ? DEFAULT_GITLAB_429_BACKOFF_MS : undefined;
   const retryOptions = {
     signal,
     rateLimitGate,
-    initialBackoffMs: client && client.type === 'GitLab' ? 60000 : undefined,
-    maxBackoffMs: client && client.type === 'GitLab' ? 60000 : undefined,
+    initialBackoffMs: gitLabBackoffMs,
+    maxBackoffMs: gitLabBackoffMs,
   };
   const updateStatus = (status) => {
     if (isCurrentRun()) {

@@ -27,6 +27,10 @@ export const parseFile = (
   lastModifiedAt = null,
   localModifiedAt = null
 ) => (dispatch, getState) => {
+  if (typeof path !== 'string' || path.length === 0) {
+    return Promise.resolve();
+  }
+
   // Asynchronous, never throws: a failed write of the local copy must
   // not fail the sync.
   const savePromise = saveFileContents(

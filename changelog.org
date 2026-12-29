@@ -26,6 +26,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - The directory name now sits in the center of the top bar, separate from the back button.
 *** Prevent clipping descenders in top-bar titles
     - File and folder names now have enough line height for letters such as g and y to display fully.
+*** Show exact time for offline folder listings
+    - The File Browser now uses a shorter offline notice and shows when the saved listing was made as =yyyy-MM-dd HH:mm:ss=.
 *** Compact the file-browser link in the header
     - The file-browser navigation now uses an icon instead of a text label, leaving more room for the open Org file's title.
 *** Remove the Help shortcut from the top bar
@@ -33,6 +35,10 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 ** Fixed
 *** Keep underscores visible in the File Browser
     - File and folder rows now have enough line height to show underscores instead of clipping them below the text.
+*** Ignore offline cache entries without a file path
+    - Cached records without a valid path are skipped, preventing a crash when opening an Org file offline.
+*** Pause all GitLab requests after a rate limit response
+    - When GitLab returns HTTP 429, other queued requests now wait for Retry-After (or a 60-second fallback if the header is unavailable).
 * [2026-12-30 Wed]
 ** Added
 *** Limit all-file sync to selected folders

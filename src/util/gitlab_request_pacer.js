@@ -1,3 +1,9 @@
+import {
+  DEFAULT_GITLAB_429_BACKOFF_MS,
+  httpStatusCode,
+  retryAfterDelayMs,
+} from './rate_limit_retry';
+
 export const DEFAULT_GITLAB_REQUESTS_PER_MINUTE = 90;
 export const MIN_GITLAB_REQUESTS_PER_MINUTE = 1;
 export const MAX_GITLAB_REQUESTS_PER_MINUTE = 2000;
@@ -44,27 +50,51 @@ const wait = (milliseconds, signal) =>
 
 export const createGitLabRequestPacedFetch = (fetchImplementation, getRequestsPerMinute) => {
   let nextRequestAt = 0;
+  let blockedUntil = 0;
   let scheduleTail = Promise.resolve();
+
+  const waitForRequestSlot = async (signal) => {
+    let waitTime;
+    do {
+      if (signal && signal.aborted) throw abortError();
+      const waitUntil = Math.max(nextRequestAt, blockedUntil);
+      waitTime = waitUntil - Date.now();
+      if (waitTime > 0) await wait(waitTime, signal);
+    } while (waitTime > 0);
+  };
 
   const scheduleRequest = (signal) => {
     const scheduled = scheduleTail.then(async () => {
-      if (signal && signal.aborted) throw abortError();
-
       const requestsPerMinute = normalizeGitLabRequestsPerMinute(getRequestsPerMinute());
       const minimumInterval = 60000 / requestsPerMinute;
-      const waitTime = Math.max(0, nextRequestAt - Date.now());
-      if (waitTime > 0) await wait(waitTime, signal);
-      if (signal && signal.aborted) throw abortError();
-
+      await waitForRequestSlot(signal);
       nextRequestAt = Date.now() + minimumInterval;
     });
     scheduleTail = scheduled.catch(() => {});
     return scheduled;
   };
 
+  const recordRateLimit = (responseOrError) => {
+    if (httpStatusCode(responseOrError) !== 429) return;
+    // Retry-After may not be exposed by GitLab's CORS headers.
+    const delayMs = retryAfterDelayMs(responseOrError) ?? DEFAULT_GITLAB_429_BACKOFF_MS;
+    blockedUntil = Math.max(blockedUntil, Date.now() + delayMs);
+  };
+
   return async (...args) => {
     const options = args[1];
-    await scheduleRequest(options && options.signal);
-    return fetchImplementation(...args);
+    const signal = options && options.signal;
+    do {
+      await scheduleRequest(signal);
+    } while (blockedUntil > Date.now());
+
+    try {
+      const response = await fetchImplementation(...args);
+      recordRateLimit(response);
+      return response;
+    } catch (error) {
+      recordRateLimit(error);
+      throw error;
+    }
   };
 };

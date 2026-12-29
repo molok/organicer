@@ -9,7 +9,7 @@ import ActionDrawer from './components/ActionDrawer';
 import './stylesheet.css';
 
 import classNames from 'classnames';
-import { formatDistanceToNow, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 
 import * as syncBackendActions from '../../actions/sync_backend';
 import { getFileRecords } from '../../util/file_store';
@@ -246,10 +246,11 @@ export const FileBrowserView = ({
       {displayedOffline && (
         <p className="file-browser__offline-notice">
           {displayedOffline.get('savedAt')
-            ? `Can't reach the sync service. Showing this folder as of ${formatDistanceToNow(
-                parseISO(displayedOffline.get('savedAt'))
-              )} ago.`
-            : "Can't reach the sync service, and this folder hasn't been visited before."}
+            ? `Offline; saved at ${format(
+                parseISO(displayedOffline.get('savedAt')),
+                'yyyy-MM-dd HH:mm:ss'
+              )}.`
+            : 'Offline; no saved listing for this folder.'}
         </p>
       )}
 

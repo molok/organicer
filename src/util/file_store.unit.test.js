@@ -468,6 +468,19 @@ describe('reading local copies at startup', () => {
     );
   });
 
+  test('ignores offline cached file records without a path', () => {
+    const state = readInitialState();
+
+    loadCachedFiles(state, [
+      { contents: '* Missing path\n', isDirty: true },
+      { path: null, contents: '* Null path\n', isDirty: true },
+      { path: '/valid.org', contents: '* Valid file\n', isDirty: false },
+    ]);
+
+    expect(state.org.present.get('files').has(null)).toBe(false);
+    expect(state.org.present.getIn(['files', '/valid.org', 'headers']).size).toBe(1);
+  });
+
   test('loads empty cached files and both remote and local modification timestamps', () => {
     const state = readInitialState();
     const lastModifiedAt = '2026-10-09T10:00:00.000Z';
