@@ -357,6 +357,42 @@ test.describe('WebDAV Mock Tests', () => {
   });
 
   test.describe('File Operations', () => {
+    test('centers the current folder name independently from the back button', async ({ page }) => {
+      webdavMock.addMockFile('/notes/greetings/greetings.org', '* Inside\n');
+      await signInViaLocalStorage(page);
+      await page.evaluate(() => localStorage.setItem('shouldShowTitleInOrgFile', 'true'));
+      await page.reload({ waitUntil: 'load' });
+      await page.goto('/files/notes/greetings');
+
+      const directoryName = page.getByTestId('header-current-directory');
+      const backButton = page.getByTestId('header-file-browser-back');
+      await expect(directoryName).toHaveText('greetings');
+      await expect(backButton).toHaveAttribute('aria-label', 'Back');
+      await expect(backButton).not.toContainText('notes');
+
+      const getTitleLineHeightRatio = (title) =>
+        title.evaluate((element) => {
+          const style = window.getComputedStyle(element);
+          return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+        });
+      const centerOffset = await directoryName.evaluate((title) => {
+        const headerBounds = title.closest('.header-bar').getBoundingClientRect();
+        const titleBounds = title.getBoundingClientRect();
+        return Math.abs(
+          headerBounds.left + headerBounds.width / 2 - (titleBounds.left + titleBounds.width / 2)
+        );
+      });
+      expect(centerOffset).toBeLessThan(1);
+      expect(
+        await getTitleLineHeightRatio(directoryName.locator('.header-bar__title-text'))
+      ).toBeGreaterThanOrEqual(1.29);
+
+      await page.goto('/file/notes/greetings/greetings.org');
+      const orgFileTitle = page.locator('.header-bar__title-text');
+      await expect(orgFileTitle).toHaveText('greetings');
+      expect(await getTitleLineHeightRatio(orgFileTitle)).toBeGreaterThanOrEqual(1.29);
+    });
+
     test('3. should display file listing', async ({ page }) => {
       await signInViaLocalStorage(page);
 

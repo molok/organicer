@@ -16,7 +16,13 @@ afterEach(() => {
   delete window.testRunner;
 });
 
-const renderHeaderBar = ({ isDirty, lastModifiedAt, localModifiedAt, isAuthenticated = false }) => {
+const renderHeaderBar = ({
+  isDirty,
+  lastModifiedAt,
+  localModifiedAt,
+  isAuthenticated = false,
+  pathname = '/file/notes/a.org',
+}) => {
   const path = '/notes/a.org';
   window.testRunner = true;
   const state = readInitialState();
@@ -31,7 +37,7 @@ const renderHeaderBar = ({ isDirty, lastModifiedAt, localModifiedAt, isAuthentic
   const store = createStore(rootReducer, state, applyMiddleware(thunk));
 
   return render(
-    <MemoryRouter initialEntries={['/file/notes/a.org']}>
+    <MemoryRouter initialEntries={[pathname]}>
       <Provider store={store}>
         <HeaderBar />
       </Provider>
@@ -75,6 +81,27 @@ test('keeps the file-browser navigation accessible without its wide text label',
   expect(fileBrowserLink.textContent).toBe('');
   expect(fileBrowserLink.title).toBe('File browser');
   expect(fileBrowserLink.querySelector('i').className).toContain('fa-sitemap');
+});
+
+test('centers the current directory name separately from the back button', () => {
+  const { container, getByTestId } = renderHeaderBar({
+    pathname: '/files/notes/sub%20folder',
+  });
+  const directoryTitle = getByTestId('header-current-directory');
+  const backButton = getByTestId('header-file-browser-back');
+
+  expect(directoryTitle.textContent).toBe('sub folder');
+  expect(backButton.getAttribute('aria-label')).toBe('Back');
+  expect(backButton.textContent).toBe('');
+  expect(
+    container.querySelector('.header-bar').classList.contains('header-bar--file-browser')
+  ).toBe(true);
+});
+
+test('labels the root file-browser directory as Files', () => {
+  const { getByTestId } = renderHeaderBar({ pathname: '/files' });
+
+  expect(getByTestId('header-current-directory').textContent).toBe('Files');
 });
 
 test('omits the Help icon from the authenticated top bar', () => {

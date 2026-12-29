@@ -55,23 +55,28 @@ class HeaderBar extends PureComponent {
     }
   }
 
-  renderFileBrowserBackButton() {
-    let backPath = 'Back';
-    const fileParts = window.location.href.split('/').map((e) => decodeURIComponent(e));
-    if (_.includes(fileParts, 'files')) {
-      backPath = _.last(fileParts);
+  getCurrentDirectoryName() {
+    const pathParts = this.props.location.pathname.split('/').filter(Boolean);
+    if (pathParts.length <= 1) {
+      return 'Files';
     }
+    return decodeURIComponent(pathParts[pathParts.length - 1]);
+  }
 
+  renderFileBrowserBackButton() {
     return (
-      <div
+      <button
+        type="button"
         onClick={() => {
           window.history.back();
         }}
-        className="header-bar__back-button"
+        className="header-bar__back-button header-bar__file-browser-back-button"
+        aria-label="Back"
+        title="Back"
+        data-testid="header-file-browser-back"
       >
-        <i className="fas fa-chevron-left" />
-        <span className="header-bar__back-button__directory-path">{backPath}</span>
-      </div>
+        <i className="fas fa-chevron-left" aria-hidden="true" />
+      </button>
     );
   }
 
@@ -212,6 +217,15 @@ class HeaderBar extends PureComponent {
         return titleContainerWithText('Sample');
       case 'sign_in':
         return titleContainerWithText('Sign in');
+      case 'files':
+        return (
+          <div
+            className="header-bar__title header-bar__title--static"
+            data-testid="header-current-directory"
+          >
+            <span className="header-bar__title-text">{this.getCurrentDirectoryName()}</span>
+          </div>
+        );
       case 'settings':
         return titleContainerWithText('Settings');
       default:
@@ -345,6 +359,7 @@ class HeaderBar extends PureComponent {
   render() {
     const className = classNames('header-bar', {
       'header-bar--with-logo': this.getPathRoot() === '',
+      'header-bar--file-browser': this.getPathRoot() === 'files',
     });
 
     // The LP does not show the HeaderBar
