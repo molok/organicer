@@ -41,6 +41,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - When GitLab returns HTTP 429, other queued requests now wait for Retry-After (or a 60-second fallback if the header is unavailable).
 * [2026-12-30 Wed]
 ** Added
+*** Optionally sync GitLab repository images
+    - Settings can now cache supported GitLab image files for offline use. The option is off by default, follows the all-file folder scope, and keeps image blobs in the separate binary cache.
 *** Limit all-file sync to selected folders
     - Settings can include only selected folders or exclude selected folders from "Keep all Org files in sync". File Browser icons summarize automatic-sync coverage, offline cache availability, local edits, and sync attention.
 *** Avoid downloading unchanged Org files

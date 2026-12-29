@@ -56,6 +56,9 @@ const setShouldSyncOnBecomingVisibile = (state, action) =>
 const setShouldSyncAllOrgFiles = (state, action) =>
   state.set('shouldSyncAllOrgFiles', action.shouldSyncAllOrgFiles);
 
+const setShouldSyncGitLabImages = (state, action) =>
+  state.set('shouldSyncGitLabImages', action.shouldSyncGitLabImages);
+
 const setOrgSyncFolderScope = (state, action) =>
   state.update('orgSyncFolderScopes', Map(), (scopes) =>
     scopes.set(action.scopeKey, fromJS(action.scope))
@@ -253,6 +256,8 @@ export default (state = Map(), action) => {
       return setShouldSyncOnBecomingVisibile(state, action);
     case 'SET_SHOULD_SYNC_ALL_ORG_FILES':
       return setShouldSyncAllOrgFiles(state, action);
+    case 'SET_SHOULD_SYNC_GITLAB_IMAGES':
+      return setShouldSyncGitLabImages(state, action);
     case 'SET_ORG_SYNC_FOLDER_SCOPE':
       return setOrgSyncFolderScope(state, action);
     case 'SET_SYNC_ALL_ORG_FILES_STATUS':

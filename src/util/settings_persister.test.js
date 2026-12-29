@@ -8,6 +8,7 @@ import {
   setOrgSyncFolderScope,
   setSearchAllOrgFiles,
   setShouldSyncAllOrgFiles,
+  setShouldSyncGitLabImages,
   setShouldLiveSync,
   setShouldTapTodoToAdvance,
   setTheme,
@@ -91,6 +92,15 @@ describe('Settings persister', () => {
     subscribeToChanges(store)();
 
     expect(readInitialState().base.get('shouldSyncAllOrgFiles')).toBe(true);
+  });
+
+  test('GitLab repository image sync is off by default and persists', () => {
+    expect(readInitialState().base.get('shouldSyncGitLabImages')).toBe(false);
+    store.dispatch(restoreBaseSettings({ shouldStoreSettingsInSyncBackend: false }));
+    store.dispatch(setShouldSyncGitLabImages(true));
+    subscribeToChanges(store)();
+
+    expect(readInitialState().base.get('shouldSyncGitLabImages')).toBe(true);
   });
 
   test('persists folder sync scope separately for each backend', () => {

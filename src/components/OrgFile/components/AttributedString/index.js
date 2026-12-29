@@ -13,14 +13,12 @@ import InlineImage from './components/InlineImage';
 import ExternalLink from '../../../UI/ExternalLink';
 
 import inlineImageExample from 'url:../../../../images/inline-image-example.svg';
-import { orgFileExtensions } from '../../../../lib/org_utils';
+import { imageFileExtensions, orgFileExtensions } from '../../../../lib/org_utils';
 import { appleMailLink } from '../../../../lib/mail_links';
 import { isApplePlatform } from '../../../../lib/browser_utils';
 import * as orgActions from '../../../../actions/org';
 
 import classNames from 'classnames';
-
-const imageExtensionRegexp = /\.(?:apng|avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)$/i;
 
 const decodeFilePath = (path) => {
   try {
@@ -35,7 +33,7 @@ const AttributedString = ({ org, parts, subPartDataAndHandlers }) => {
 
   let location = useLocation();
 
-  const isImageLink = (uri) => imageExtensionRegexp.test(uri.split(/[?#]/, 1)[0]);
+  const isImageLink = (uri) => imageFileExtensions.test(uri.split(/[?#]/, 1)[0]);
 
   const renderImageLink = (part, uri, alt, toggleText) => {
     if (!isImageLink(uri)) {

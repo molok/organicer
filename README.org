@@ -670,6 +670,16 @@ Clean cached copies of remotely deleted files are removed; dirty or
 currently open copies are retained and reported for attention.
 Checkpoints stay in this browser; the setting itself follows settings
 sync if =Store settings in sync backend= is enabled.
+GitLab also has a separate =Sync GitLab repository images= option, off
+by default. When enabled, supported image files within the current folder
+scope are cached in the binary cache for offline use; image data is never
+stored as an Org file. It uses GitLab revision metadata and commit
+comparison to avoid rechecking unchanged images, and removes cached images
+when they are deleted from the repository while in scope. This can use
+additional browser storage. Turning the option off does not clear existing
+image cache entries; use =Clear cached images= in Settings to remove them.
+The option follows the all-file folder scope and only runs while =Keep all
+Org files in sync= is enabled.
 Use =Folder scope= under the setting to sync all folders (the default),
 only selected folders, or everything except selected folders. Choosing a
 folder applies to its subfolders too. Scopes are saved separately for

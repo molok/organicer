@@ -1,6 +1,6 @@
 import React, { PureComponent } from 'react';
+import { imageFileExtensions } from '../../../../lib/org_utils';
 
-const SUPPORTED_IMAGE_EXTENSION = /\.(?:apng|avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)$/i;
 const SUPPORTED_IMAGE_FORMATS = 'PNG, JPEG, GIF, SVG, WebP, AVIF, HEIC, HEIF, BMP and TIFF';
 
 const escapeOrgLinkText = (text) =>
@@ -77,10 +77,7 @@ export default class ImageAttachmentEditor extends PureComponent {
       return;
     }
 
-    if (
-      (file.type && !file.type.startsWith('image/')) ||
-      !SUPPORTED_IMAGE_EXTENSION.test(file.name)
-    ) {
+    if ((file.type && !file.type.startsWith('image/')) || !imageFileExtensions.test(file.name)) {
       this.setState({
         file: null,
         error: `Choose an image in one of these formats: ${SUPPORTED_IMAGE_FORMATS}.`,

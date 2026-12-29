@@ -35,9 +35,20 @@ const SyncProgressIndicator = ({ status, isLoadingActivity = false }) => {
     return null;
   }
 
-  const completed = isSyncRunning ? status.get('completed', 0) : 0;
-  const total = isSyncRunning ? status.get('total', 0) : 0;
-  const isDeterminate = isSyncRunning && status.get('stage') === 'indexing' && total > 0;
+  const isSyncingImages = isSyncRunning && status.get('stage') === 'syncing-images';
+  const completed = isSyncingImages
+    ? status.get('imageCompleted', 0)
+    : isSyncRunning
+    ? status.get('completed', 0)
+    : 0;
+  const total = isSyncingImages
+    ? status.get('imageTotal', 0)
+    : isSyncRunning
+    ? status.get('total', 0)
+    : 0;
+  const isDeterminate =
+    isSyncRunning &&
+    ((status.get('stage') === 'indexing' && total > 0) || (isSyncingImages && total > 0));
   const progress = isDeterminate ? Math.min(1, completed / total) : 0;
   const barStyle = isDeterminate ? { transform: `scaleX(${progress})` } : undefined;
 
@@ -49,11 +60,21 @@ const SyncProgressIndicator = ({ status, isLoadingActivity = false }) => {
         showActivity && isActivityFinishing ? ' sync-progress-indicator--finishing' : ''
       }`}
       role="progressbar"
-      aria-label={showActivity ? 'Loading or syncing files and folders' : 'Synchronizing Org files'}
+      aria-label={
+        showActivity
+          ? 'Loading or syncing files and folders'
+          : isSyncingImages
+          ? 'Synchronizing GitLab images'
+          : 'Synchronizing Org files'
+      }
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={isDeterminate ? Math.round(progress * 100) : undefined}
-      aria-valuetext={isDeterminate ? `${completed} of ${total} Org files` : undefined}
+      aria-valuetext={
+        isDeterminate
+          ? `${completed} of ${total} ${isSyncingImages ? 'GitLab images' : 'Org files'}`
+          : undefined
+      }
       data-testid={showActivity ? 'activity-progress' : 'global-sync-progress'}
     >
       <span className="sync-progress-indicator__bar" style={barStyle} />

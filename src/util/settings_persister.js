@@ -176,6 +176,12 @@ export const persistableFields = [
   },
   {
     category: 'base',
+    name: 'shouldSyncGitLabImages',
+    type: 'boolean',
+    default: false,
+  },
+  {
+    category: 'base',
     name: 'orgSyncFolderScopes',
     type: 'json',
     default: Map(),

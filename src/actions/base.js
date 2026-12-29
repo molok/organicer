@@ -136,6 +136,11 @@ export const setShouldSyncAllOrgFiles = (shouldSyncAllOrgFiles) => ({
   shouldSyncAllOrgFiles,
 });
 
+export const setShouldSyncGitLabImages = (shouldSyncGitLabImages) => ({
+  type: 'SET_SHOULD_SYNC_GITLAB_IMAGES',
+  shouldSyncGitLabImages,
+});
+
 export const setOrgSyncFolderScope = (scopeKey, scope) => ({
   type: 'SET_ORG_SYNC_FOLDER_SCOPE',
   scopeKey,

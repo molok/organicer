@@ -826,6 +826,16 @@ compare data is incomplete or unavailable. Dirty-file conflicts also retain
 the old checkpoint so the next check reconciles from the last fully applied
 revision.
 
+GitLab users may separately opt in to syncing supported repository images.
+Discover image paths only for that option, respect the same folder scope, and
+cache image blobs in the existing binary cache rather than the Org file store.
+Compare image paths incrementally alongside Org paths. Record the image cache
+version, scope, and reconciled commit SHA in the local checkpoint; if the image
+option is enabled for the first time, the scope changes, or a compare is
+incomplete, discover the scoped image inventory once. Remove stale cached
+image blobs for deleted paths only inside the active scope; preserve cache
+entries outside it.
+
 Backends without repository snapshots keep the same opt-in behavior but use
 recursive directory discovery and per-file validators. A changed or incomplete
 scan never overwrites a dirty local copy. Remote changes to dirty paths remain
@@ -841,11 +851,13 @@ these listings without rechecking cached file contents.
 
 After the initial scan, an unchanged GitLab repository needs only a branch
 head request to confirm that the remote inventory is still current. Changed
-repositories incur a compare request and work for changed Org paths only.
-Full scans remain the fallback for incomplete comparisons, and other
-backends continue to use their per-file revision strategy. Enabling this
-setting may cache the contents of every Org file in the backend; local edits
-are protected and surfaced separately from the remote checkpoint.
+repositories incur a compare request and work for changed Org paths and, when
+enabled, image paths only. Full scans remain the fallback for incomplete
+comparisons, and other backends continue to use their per-file revision
+strategy. Enabling all-file sync may cache every Org file; enabling image sync
+may additionally cache every supported image in scope. Images stay in the
+separate binary cache, and local Org edits remain protected and surfaced
+separately from the repository checkpoint.
 
 *** adr-008-folder-scoped-all-org-sync
 :PROPERTIES:

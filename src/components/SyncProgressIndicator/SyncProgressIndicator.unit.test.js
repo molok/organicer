@@ -26,6 +26,26 @@ test('shows a determinate global strip while Org files are being indexed', () =>
   );
 });
 
+test('shows image progress in the global strip while GitLab images are syncing', () => {
+  const { getByRole, getByTestId } = render(
+    <SyncProgressIndicator
+      status={fromJS({
+        status: 'running',
+        stage: 'syncing-images',
+        imageCompleted: 2,
+        imageTotal: 5,
+      })}
+    />
+  );
+
+  expect(getByRole('progressbar').getAttribute('aria-label')).toBe('Synchronizing GitLab images');
+  expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+  expect(getByRole('progressbar').getAttribute('aria-valuetext')).toBe('2 of 5 GitLab images');
+  expect(getByTestId('global-sync-progress').className).toContain(
+    'sync-progress-indicator--determinate'
+  );
+});
+
 test('uses an indeterminate strip before the file count is known', () => {
   const { getByRole } = render(
     <SyncProgressIndicator status={fromJS({ status: 'running', stage: 'discovering' })} />

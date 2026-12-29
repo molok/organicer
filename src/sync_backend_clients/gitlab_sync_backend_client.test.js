@@ -34,6 +34,26 @@ test('Parses GitLab project from URL', () => {
   });
 });
 
+test('GitLab directory listings include images only for image sync scans', () => {
+  const tree = [
+    { id: 'org-id', name: 'notes.org', type: 'blob', path: 'notes.org' },
+    { id: 'image-id', name: 'diagram.svg', type: 'blob', path: 'images/diagram.svg' },
+    { id: 'readme-id', name: 'README.md', type: 'blob', path: 'README.md' },
+    { id: 'folder-id', name: 'images', type: 'tree', path: 'images' },
+  ];
+
+  expect(
+    treeToDirectoryListing(tree)
+      .map((entry) => entry.get('path'))
+      .toJS()
+  ).toEqual(['/images', '/notes.org']);
+  expect(
+    treeToDirectoryListing(tree, { includeImages: true })
+      .map((entry) => entry.get('path'))
+      .toJS()
+  ).toEqual(['/images', '/images/diagram.svg', '/notes.org']);
+});
+
 test('Parses Link pagination header', () => {
   [
     [null, {}],
@@ -423,6 +443,30 @@ describe('GitLab repository checkpoints', () => {
     });
     expect(globalThis.fetch.mock.calls[0][0]).toContain('/repository/compare?');
     expect(globalThis.fetch.mock.calls[0][0]).toContain('straight=true');
+  });
+
+  test('includes changed image paths when requested by all-file sync', async () => {
+    globalThis.fetch.mockResolvedValueOnce(
+      response(200, {
+        diffs: [
+          { old_path: 'images/diagram.svg', new_path: 'images/diagram.svg' },
+          { old_path: 'images/old.png', new_path: 'images/old.png', deleted_file: true },
+          { old_path: 'notes.org', new_path: 'notes.org' },
+          { old_path: 'README.md', new_path: 'README.md' },
+        ],
+      })
+    );
+
+    await expect(
+      client().getRepositoryChanges('old-sha', 'new-sha', { includeImages: true })
+    ).resolves.toEqual({
+      complete: true,
+      changes: [{ path: '/notes.org', deleted: false }],
+      imageChanges: [
+        { path: '/images/diagram.svg', deleted: false },
+        { path: '/images/old.png', deleted: true },
+      ],
+    });
   });
 
   test('flags a timed-out comparison so the caller can fall back to a full scan', async () => {

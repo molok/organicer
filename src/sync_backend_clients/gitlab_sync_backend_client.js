@@ -8,7 +8,7 @@ import {
   OAuth2AuthCodePKCE,
   RECOMMENDED_STATE_LENGTH,
 } from '@bity/oauth2-auth-code-pkce';
-import { orgFileExtensions } from '../lib/org_utils';
+import { imageFileExtensions, orgFileExtensions } from '../lib/org_utils';
 import {
   gitlabRedirectUri,
   isNativeApp,
@@ -170,11 +170,16 @@ export const parseLinkHeader = (links) => {
  *
  * @see https://docs.gitlab.com/ee/api/repositories.html#list-repository-tree
  */
-export const treeToDirectoryListing = (tree) => {
+export const treeToDirectoryListing = (tree, { includeImages = false } = {}) => {
   const isDirectory = (it) => it.type === 'tree';
   return fromJS(
     tree
-      .filter((it) => isDirectory(it) || it.name.match(orgFileExtensions))
+      .filter(
+        (it) =>
+          isDirectory(it) ||
+          it.name.match(orgFileExtensions) ||
+          (includeImages && imageFileExtensions.test(it.name))
+      )
       .map((it) => ({
         id: it.id,
         name: it.name,
@@ -333,7 +338,7 @@ export default (oauthClient) => {
     return { branch, sha };
   };
 
-  const getRepositoryChanges = async (fromSha, toSha, { signal } = {}) => {
+  const getRepositoryChanges = async (fromSha, toSha, { signal, includeImages = false } = {}) => {
     const params = new URLSearchParams({
       from: fromSha,
       to: toSha,
@@ -349,14 +354,18 @@ export default (oauthClient) => {
     }
     const body = await response.json();
     if (body.compare_timeout || !Array.isArray(body.diffs)) {
-      return { complete: false, changes: [] };
+      return includeImages
+        ? { complete: false, changes: [], imageChanges: [] }
+        : { complete: false, changes: [] };
     }
 
     const changes = [];
+    const imageChanges = [];
     const addPath = (path, deleted = false) => {
-      if (path && /\.org$/i.test(path)) {
-        changes.push({ path: `/${path.replace(/^\/+/, '')}`, deleted });
-      }
+      if (!path) return;
+      const change = { path: `/${path.replace(/^\/+/, '')}`, deleted };
+      if (/\.org$/i.test(path)) changes.push(change);
+      else if (includeImages && imageFileExtensions.test(path)) imageChanges.push(change);
     };
     body.diffs.forEach((diff) => {
       const oldPath = diff.old_path;
@@ -375,10 +384,18 @@ export default (oauthClient) => {
       acc[change.path] = change;
       return acc;
     }, {});
-    return { complete: true, changes: Object.values(changesByPath) };
+    const result = { complete: true, changes: Object.values(changesByPath) };
+    if (includeImages) {
+      const imageChangesByPath = imageChanges.reduce((acc, change) => {
+        acc[change.path] = change;
+        return acc;
+      }, {});
+      result.imageChanges = Object.values(imageChangesByPath);
+    }
+    return result;
   };
 
-  const fetchDirectory = async (url, signal) => {
+  const fetchDirectory = async (url, signal, includeImages = false) => {
     const response = await apiFetch(url, undefined, signal);
     if (!response.ok) {
       throw responseError('directory', response);
@@ -386,15 +403,16 @@ export default (oauthClient) => {
     const pages = parseLinkHeader(response.headers.get('link'));
     const data = await response.json();
     return {
-      listing: treeToDirectoryListing(data),
+      listing: treeToDirectoryListing(data, { includeImages }),
       hasMore: !!pages.next,
       additionalSyncBackendState: Map({
         cursor: pages.next,
+        includeImages,
       }),
     };
   };
 
-  const getDirectoryListing = async (path, { signal } = {}) => {
+  const getDirectoryListing = async (path, { signal, includeImages = false } = {}) => {
     const params = new URLSearchParams({
       pagination: 'keyset',
       ref: await getDefaultBranch(signal),
@@ -404,11 +422,22 @@ export default (oauthClient) => {
       per_page: 100,
     });
     // https://docs.gitlab.com/ee/api/repositories.html#list-repository-tree
-    return await fetchDirectory(`${getProjectApi()}/repository/tree?${params}`, signal);
+    return await fetchDirectory(
+      `${getProjectApi()}/repository/tree?${params}`,
+      signal,
+      includeImages
+    );
   };
 
-  const getMoreDirectoryListing = async (additionalSyncBackendState, { signal } = {}) =>
-    await fetchDirectory(additionalSyncBackendState.get('cursor'), signal);
+  const getMoreDirectoryListing = async (
+    additionalSyncBackendState,
+    { signal, includeImages } = {}
+  ) =>
+    await fetchDirectory(
+      additionalSyncBackendState.get('cursor'),
+      signal,
+      includeImages == null ? additionalSyncBackendState.get('includeImages') : includeImages
+    );
 
   const getRawFileResponse = async (path, { signal } = {}) => {
     const params = new URLSearchParams({

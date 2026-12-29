@@ -4,7 +4,13 @@ import {
   httpStatusCode,
   retryOnTooManyRequests,
 } from '../util/rate_limit_retry';
-import { deleteFileRecordIfClean, getAllFileRecords } from '../util/file_store';
+import { imageFileExtensions } from '../lib/org_utils';
+import { getCachedBinaryFile, invalidateCachedBinaryFile } from '../util/binary_file_cache';
+import {
+  deleteFileRecordIfClean,
+  getAllBinaryCacheKeys,
+  getAllFileRecords,
+} from '../util/file_store';
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { plainRemoteValidator } from '../util/remote_file_validator';
 import {
@@ -26,6 +32,7 @@ let activeOrgSyncClient = null;
 let activeOrgSyncAbortController = null;
 const OFFLINE_LISTING_CACHE_VERSION = 1;
 const FILE_MODIFICATION_METADATA_VERSION = 1;
+const GITLAB_IMAGE_SYNC_VERSION = 1;
 
 const getDirtyOrgPaths = async (getState) => {
   const paths = new Set();
@@ -44,6 +51,31 @@ const getDirtyOrgPaths = async (getState) => {
 };
 
 const isOrgFilePath = (path) => /\.org$/i.test(path || '');
+const binaryCacheKey = (client, path) =>
+  JSON.stringify([client.binaryCacheNamespace || client.type || 'sync', path]);
+
+const getCachedImagePath = (cacheKey, namespace) => {
+  try {
+    const [cacheNamespace, path] = JSON.parse(cacheKey);
+    return cacheNamespace === namespace && typeof path === 'string' ? path : null;
+  } catch (_error) {
+    return null;
+  }
+};
+
+const cacheGitLabImage = (client, path, signal, retryOptions) => {
+  const cacheKey = binaryCacheKey(client, path);
+  return retryOnTooManyRequests(
+    () =>
+      getCachedBinaryFile(cacheKey, {
+        fetchFile: () => client.getFileContentsAsBlob(path, { signal }),
+        fetchMetadata: client.getBinaryFileMetadata
+          ? () => client.getBinaryFileMetadata(path, { signal })
+          : undefined,
+      }),
+    retryOptions
+  );
+};
 
 const getCachedOrgPathsMissingModifiedAt = async (client, getState) => {
   if (!client.binaryCacheNamespace) return [];
@@ -91,6 +123,8 @@ const getAffectedDirectoryPaths = (paths, client) => {
 
 const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) => {
   const folderScope = getOrgSyncFolderScope(getState().base.get('orgSyncFolderScopes'), client);
+  const shouldSyncGitLabImages =
+    client && client.type === 'GitLab' && getState().base.get('shouldSyncGitLabImages') === true;
   const scopeFingerprint = orgSyncFolderScopeFingerprint(folderScope, client && client.type);
   const scopeDescription =
     folderScope.mode === 'include'
@@ -155,6 +189,8 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   let metadataOnlyBackfill = false;
   let metadataBackfillPaths = [];
   let changes = [];
+  let imageChanges = [];
+  let imageCacheBackfill = shouldSyncGitLabImages;
   let issueCount = 0;
   let issues = [];
   let conflictPaths = [];
@@ -206,6 +242,12 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         (checkpoint.scopeKey === scopeFingerprint ||
           (!checkpoint.scopeKey && scopeFingerprint === 'all'));
       const sameCheckpoint = sameRepositorySnapshot && sameScope;
+      imageCacheBackfill =
+        shouldSyncGitLabImages &&
+        (!checkpoint ||
+          checkpoint.imageSyncVersion !== GITLAB_IMAGE_SYNC_VERSION ||
+          checkpoint.imageSyncSha !== checkpoint.sha ||
+          checkpoint.imageSyncScopeKey !== scopeFingerprint);
       if (metadataCacheBackfill) {
         metadataBackfillPaths = (
           await getCachedOrgPathsMissingModifiedAt(client, getState)
@@ -214,7 +256,12 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
       }
       if (checkpoint && !sameScope) {
         fallbackMessage = 'The folder scope changed; a full scan applied the new selection.';
-      } else if (sameCheckpoint && !listingCacheBackfill && !metadataCacheBackfill) {
+      } else if (
+        sameCheckpoint &&
+        !listingCacheBackfill &&
+        !metadataCacheBackfill &&
+        !imageCacheBackfill
+      ) {
         const dirtyPaths = await getDirtyOrgPaths(getState);
         if (!isCurrentRun()) return;
         updateStatus({
@@ -247,11 +294,14 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         if (metadataOnlyBackfill) {
           fullScan = false;
           changes = metadataBackfillPaths.map((path) => ({ path, deleted: false }));
+        } else if (imageCacheBackfill && !listingCacheBackfill && !metadataCacheBackfill) {
+          fullScan = false;
         }
       } else if (listingCacheBackfill) {
         listingOnlyBackfill = !!sameCheckpoint;
         if (!listingOnlyBackfill && !fallbackMessage) {
           fallbackMessage = 'Folder listings are being refreshed during a full scan.';
+          imageCacheBackfill = shouldSyncGitLabImages;
         }
       } else if (
         checkpoint &&
@@ -261,7 +311,11 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
       ) {
         try {
           const comparison = await retryOnTooManyRequests(
-            () => client.getRepositoryChanges(checkpoint.sha, snapshot.sha, { signal }),
+            () =>
+              client.getRepositoryChanges(checkpoint.sha, snapshot.sha, {
+                signal,
+                ...(shouldSyncGitLabImages ? { includeImages: true } : {}),
+              }),
             retryOptions
           );
           if (!isCurrentRun()) return;
@@ -270,8 +324,14 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
             changes = comparison.changes.filter((change) =>
               isPathInOrgSyncFolderScope(change.path, folderScope)
             );
+            imageChanges = shouldSyncGitLabImages
+              ? (comparison.imageChanges || []).filter((change) =>
+                  isPathInOrgSyncFolderScope(change.path, folderScope)
+                )
+              : [];
           } else {
             fallbackMessage = 'GitLab comparison was incomplete; a full scan was used instead.';
+            imageCacheBackfill = shouldSyncGitLabImages;
           }
         } catch (error) {
           if (!isCurrentRun()) return;
@@ -287,26 +347,51 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
             return;
           }
           fallbackMessage = 'GitLab comparison failed; a full scan was used instead.';
+          imageCacheBackfill = shouldSyncGitLabImages;
         }
       }
     }
   }
 
   let paths = [];
+  let imagePaths = [];
+  let deletedImagePaths = [];
+  let imageFullScanComplete = false;
   if (fullScan) {
     updateStatus({ status: 'running', stage: 'discovering', completed, total });
     const discovery = await discoverOrgFiles(client, isCurrentRun, retryOptions, '/', {
       saveListings: true,
       folderScope,
+      includeImageFiles: imageCacheBackfill,
     });
     if (!isCurrentRun()) return;
     paths = discovery.paths;
+    imagePaths = discovery.imagePaths || [];
+    imageFullScanComplete = imageCacheBackfill && discovery.issues.length === 0;
     issueCount += discovery.issues.length;
     issues = issues.concat(discovery.issues);
   } else {
     paths = Array.from(
       new Set(changes.filter((change) => !change.deleted).map((change) => change.path))
     );
+    if (shouldSyncGitLabImages && imageCacheBackfill) {
+      const discovery = await discoverOrgFiles(client, isCurrentRun, retryOptions, '/', {
+        folderScope,
+        includeImageFiles: true,
+      });
+      if (!isCurrentRun()) return;
+      imagePaths = discovery.imagePaths || [];
+      imageFullScanComplete = discovery.issues.length === 0;
+      issueCount += discovery.issues.length;
+      issues = issues.concat(discovery.issues);
+    } else if (shouldSyncGitLabImages) {
+      imagePaths = Array.from(
+        new Set(imageChanges.filter((change) => !change.deleted).map((change) => change.path))
+      );
+      deletedImagePaths = Array.from(
+        new Set(imageChanges.filter((change) => change.deleted).map((change) => change.path))
+      );
+    }
   }
 
   const deletedPaths = fullScan
@@ -486,6 +571,126 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
   );
   if (!isCurrentRun()) return;
 
+  let checkedImageCount = 0;
+  let removedImageCount = 0;
+  if (
+    shouldSyncGitLabImages &&
+    (imagePaths.length || deletedImagePaths.length || imageFullScanComplete)
+  ) {
+    let cachedImageKeys = [];
+    if (imageFullScanComplete || deletedImagePaths.length) {
+      try {
+        cachedImageKeys = await getAllBinaryCacheKeys();
+      } catch (error) {
+        issueCount += 1;
+        issues.push(`Could not read the GitLab image cache: ${error.message || error}`);
+      }
+    }
+
+    const namespace = client.binaryCacheNamespace || client.type;
+    const cachedImagesByPath = new Map(
+      cachedImageKeys
+        .map((cacheKey) => ({
+          cacheKey,
+          path: getCachedImagePath(cacheKey, namespace),
+        }))
+        .filter(({ path }) => path && imageFileExtensions.test(path))
+        .map(({ cacheKey, path }) => [path, { cacheKey }])
+    );
+    const remoteImagePaths = new Set(imagePaths);
+    const operations = [
+      ...imagePaths.map((path) => ({ path })),
+      ...deletedImagePaths.map((path) => ({
+        path,
+        deleted: true,
+        hasCachedRecord: cachedImagesByPath.has(path),
+      })),
+    ];
+
+    if (imageFullScanComplete) {
+      cachedImagesByPath.forEach((record, path) => {
+        if (isPathInOrgSyncFolderScope(path, folderScope) && !remoteImagePaths.has(path)) {
+          operations.push({
+            path,
+            deleted: true,
+            hasCachedRecord: true,
+            cacheKey: record.cacheKey,
+          });
+        }
+      });
+    }
+
+    let completedImages = 0;
+    if (operations.length) {
+      updateStatus({
+        status: 'running',
+        stage: 'syncing-images',
+        imageCompleted: completedImages,
+        imageTotal: operations.length,
+      });
+    }
+    let nextImageOperation = 0;
+    const imageWorker = async () => {
+      while (isCurrentRun()) {
+        const operation = operations[nextImageOperation];
+        nextImageOperation += 1;
+        if (!operation) return;
+
+        try {
+          if (operation.deleted) {
+            await invalidateCachedBinaryFile(
+              operation.cacheKey || binaryCacheKey(client, operation.path)
+            );
+            if (operation.hasCachedRecord) removedImageCount += 1;
+          } else {
+            if (typeof client.getFileContentsAsBlob !== 'function') {
+              throw new Error('The GitLab client cannot download binary files.');
+            }
+            await cacheGitLabImage(client, operation.path, signal, retryOptions);
+            checkedImageCount += 1;
+          }
+        } catch (error) {
+          issueCount += 1;
+          if (issues.length < 10) {
+            issues.push(`${operation.path}: ${error.message || error}`);
+          }
+        }
+
+        if (!isCurrentRun()) return;
+        completedImages += 1;
+        updateStatus({
+          status: 'running',
+          stage: 'syncing-images',
+          imageCompleted: completedImages,
+          imageTotal: operations.length,
+        });
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(ORG_FILE_INDEX_WORKERS, operations.length) }, () =>
+        imageWorker()
+      )
+    );
+    if (!isCurrentRun()) return;
+
+    if (imagePaths.length) {
+      try {
+        const cachedImageKeys = new Set(await getAllBinaryCacheKeys());
+        imagePaths.forEach((path) => {
+          if (!cachedImageKeys.has(binaryCacheKey(client, path))) {
+            issueCount += 1;
+            if (issues.length < 10) {
+              issues.push(`${path}: the image could not be saved to the local binary cache.`);
+            }
+          }
+        });
+      } catch (error) {
+        issueCount += 1;
+        issues.push(`Could not verify the GitLab image cache: ${error.message || error}`);
+      }
+    }
+  }
+
   let checkpointSaved = false;
   let checkpointSnapshot = snapshot;
   if (snapshot && issueCount === 0 && conflictPaths.length === 0) {
@@ -500,7 +705,11 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
       if (finalSnapshot.branch === snapshot.branch && finalSnapshot.sha !== snapshot.sha) {
         // Settings commits can move the branch without changing in-scope Org files.
         const finalComparison = await retryOnTooManyRequests(
-          () => client.getRepositoryChanges(snapshot.sha, finalSnapshot.sha, { signal }),
+          () =>
+            client.getRepositoryChanges(snapshot.sha, finalSnapshot.sha, {
+              signal,
+              ...(shouldSyncGitLabImages ? { includeImages: true } : {}),
+            }),
           retryOptions
         );
         if (!isCurrentRun()) return;
@@ -510,7 +719,12 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           Array.isArray(finalComparison.changes) &&
           !finalComparison.changes.some((change) =>
             isPathInOrgSyncFolderScope(change.path, folderScope)
-          );
+          ) &&
+          (!shouldSyncGitLabImages ||
+            (Array.isArray(finalComparison.imageChanges) &&
+              !finalComparison.imageChanges.some((change) =>
+                isPathInOrgSyncFolderScope(change.path, folderScope)
+              )));
       }
 
       if (canAdvanceCheckpoint) {
@@ -522,6 +736,17 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           completedAt: new Date().toISOString(),
           offlineListingCacheVersion: OFFLINE_LISTING_CACHE_VERSION,
           fileModificationMetadataVersion: FILE_MODIFICATION_METADATA_VERSION,
+          ...(shouldSyncGitLabImages
+            ? {
+                imageSyncVersion: GITLAB_IMAGE_SYNC_VERSION,
+                imageSyncSha: checkpointSnapshot.sha,
+                imageSyncScopeKey: scopeFingerprint,
+              }
+            : checkpoint && {
+                imageSyncVersion: checkpoint.imageSyncVersion,
+                imageSyncSha: checkpoint.imageSyncSha,
+                imageSyncScopeKey: checkpoint.imageSyncScopeKey,
+              }),
         });
         if (!checkpointSaved) {
           issueCount += 1;
@@ -557,6 +782,12 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     : noFoldersSelected
     ? 'No folders are selected; no remote Org files were synchronized.'
     : `Checked ${checkedCount} remote Org file(s)${scopeDescription}; updated ${downloadedCount}.`;
+  if (checkedImageCount) {
+    message += ` Synced ${checkedImageCount} GitLab image(s) to the binary cache.`;
+  }
+  if (removedImageCount) {
+    message += ` Removed ${removedImageCount} deleted image(s) from the binary cache.`;
+  }
   if (conflictPaths.length || issueCount) {
     status = 'attention';
     message = `Synchronization needs attention: ${conflictPaths.length} local/remote conflict(s), ${issueCount} issue(s).`;
@@ -566,7 +797,13 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     if (snapshot && !checkpointSaved) {
       message += ' The GitLab checkpoint was not advanced.';
     }
-  } else if (!downloadedCount && !removedCount && !listingOnlyBackfill) {
+  } else if (
+    !downloadedCount &&
+    !removedCount &&
+    !checkedImageCount &&
+    !removedImageCount &&
+    !listingOnlyBackfill
+  ) {
     status = 'up-to-date';
     message = noFoldersSelected
       ? 'No folders are selected; no remote Org files were synchronized.'
@@ -590,6 +827,8 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     total,
     downloadedCount,
     removedCount,
+    checkedImageCount,
+    removedImageCount,
     conflictCount: conflictPaths.length,
     conflicts: conflictPaths.slice(0, 10),
     issueCount,

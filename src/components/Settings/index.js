@@ -42,6 +42,7 @@ const Settings = ({
   showDeadlineDisplay,
   shouldSyncOnBecomingVisibile,
   shouldSyncAllOrgFiles,
+  shouldSyncGitLabImages,
   orgSyncFolderScopes,
   syncAllOrgFilesStatus,
   shouldShowTitleInOrgFile,
@@ -131,6 +132,13 @@ const Settings = ({
       syncBackend.syncAllOrgFiles();
     } else {
       syncBackend.cancelSyncAllOrgFiles();
+    }
+  };
+
+  const handleShouldSyncGitLabImagesChange = () => {
+    base.setShouldSyncGitLabImages(!shouldSyncGitLabImages);
+    if (shouldSyncAllOrgFiles) {
+      syncBackend.cancelSyncAllOrgFiles().then(() => syncBackend.syncAllOrgFiles());
     }
   };
 
@@ -301,6 +309,11 @@ const Settings = ({
                     'completed',
                     0
                   )}/${syncAllOrgFilesStatus.get('total')}`
+                : syncAllOrgFilesStatus.get('stage') === 'syncing-images'
+                ? `Syncing GitLab images: ${syncAllOrgFilesStatus.get(
+                    'imageCompleted',
+                    0
+                  )}/${syncAllOrgFilesStatus.get('imageTotal', 0)}`
                 : syncAllOrgFilesStatus.get('stage') === 'discovering'
                 ? 'Discovering remote Org files...'
                 : 'Checking sync backend...'}
@@ -317,6 +330,23 @@ const Settings = ({
         </div>
         <Switch isEnabled={shouldSyncAllOrgFiles} onToggle={handleShouldSyncAllOrgFilesChange} />
       </div>
+
+      {syncBackendClient && syncBackendClient.type === 'GitLab' && (
+        <div className="setting-container" data-testid="gitlab-image-sync-setting">
+          <div className="setting-label">
+            Sync GitLab repository images
+            <div className="setting-label__description">
+              Cache supported image files in the current folder scope for offline use. This runs
+              only while Keep all Org files in sync is enabled and uses the separate binary cache.
+              Turning it off does not clear images already cached.
+            </div>
+          </div>
+          <Switch
+            isEnabled={shouldSyncGitLabImages}
+            onToggle={handleShouldSyncGitLabImagesChange}
+          />
+        </div>
+      )}
 
       <div className="setting-container setting-container--vertical">
         <div className="setting-label">
@@ -645,6 +675,7 @@ const mapStateToProps = (state) => {
     showDeadlineDisplay: state.base.get('showDeadlineDisplay'),
     shouldSyncOnBecomingVisibile: state.base.get('shouldSyncOnBecomingVisibile'),
     shouldSyncAllOrgFiles: state.base.get('shouldSyncAllOrgFiles') === true,
+    shouldSyncGitLabImages: state.base.get('shouldSyncGitLabImages') === true,
     orgSyncFolderScopes: state.base.get('orgSyncFolderScopes'),
     syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
     syncBackendClient: state.syncBackend.get('client'),

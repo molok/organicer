@@ -116,11 +116,12 @@ test('should edit a header title', async ({ page, sample }) => {
 
 *** Overview
 
-Authenticated tests use a mock-based approach to test WebDAV sync functionality without requiring a real server. This allows testing of:
+Authenticated tests mock backend APIs without requiring real credentials or servers. WebDAV uses =WebDAVMockHelper=; GitLab tests intercept the GitLab API with Playwright routes and seed the OAuth state in localStorage. This allows testing of:
 - File browser functionality
 - File upload/download
 - Sync operations
 - Authentication flows
+- GitLab repository checkpoints and optional image caching
 
 *** Running Authenticated Tests
 

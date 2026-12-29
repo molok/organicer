@@ -8,15 +8,22 @@ import thunk from 'redux-thunk';
 
 import rootReducer from '../reducers';
 import {
+  getBinaryCacheRecord,
   getFileRecord,
   getListingRecord,
+  putBinaryCacheRecord,
   resetFileStoreConnection,
   putFileRecord,
 } from '../util/file_store';
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { readInitialState } from '../util/settings_persister';
 import { setSearchFilterInformation } from './org';
-import { setIsOnline, setOrgSyncFolderScope, setShouldSyncAllOrgFiles } from './base';
+import {
+  setIsOnline,
+  setOrgSyncFolderScope,
+  setShouldSyncAllOrgFiles,
+  setShouldSyncGitLabImages,
+} from './base';
 import { cancelGlobalSearchIndex, discoverOrgFiles, indexAllOrgFiles } from './search';
 import { syncAllOrgFiles } from './sync_all_org_files';
 import { getDirectoryListing as loadDirectoryListing } from './sync_backend';
@@ -980,5 +987,127 @@ describe('keep all Org files synchronized', () => {
     expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'removedCount'])).toBe(1);
     expect(await getFileRecord('/notes/removed.org')).toBeUndefined();
     expect(store.getState().org.present.hasIn(['files', '/notes/removed.org'])).toBe(false);
+  });
+
+  test('stores opted-in GitLab images in the binary cache, not the Org file store', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn().mockResolvedValue(
+        listing([
+          { path: '/notes.org', isDirectory: false },
+          { path: '/diagram.svg', isDirectory: false },
+        ])
+      ),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Notes\n[[file:diagram.svg]]\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'org-revision-1',
+      }),
+      getBinaryFileMetadata: jest.fn().mockResolvedValue('image-revision-1'),
+      getFileContentsAsBlob: jest
+        .fn()
+        .mockResolvedValue(new Blob(['<svg></svg>'], { type: 'image/svg+xml' })),
+    };
+    const store = createStoreWithClient(client);
+    store.dispatch(setShouldSyncGitLabImages(true));
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    const imageRecord = await getBinaryCacheRecord(
+      JSON.stringify(['GitLab:test-project', '/diagram.svg'])
+    );
+    expect(client.getDirectoryListing).toHaveBeenCalledWith('/', {
+      includeImages: true,
+      signal: expect.any(AbortSignal),
+    });
+    expect(client.getFileContentsAsBlob).toHaveBeenCalledWith('/diagram.svg', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(imageRecord).toMatchObject({ validator: 'image-revision-1' });
+    expect(imageRecord.blob).toBeInstanceOf(Blob);
+    expect(await getFileRecord('/diagram.svg')).toBeUndefined();
+    expect(await getListingRecord('/')).toMatchObject({
+      listing: [{ path: '/notes.org', isDirectory: false }],
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({
+      sha: 'head-1',
+      imageSyncVersion: 1,
+      imageSyncSha: 'head-1',
+      imageSyncScopeKey: 'all',
+    });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
+      'Synced 1 GitLab image(s) to the binary cache'
+    );
+  });
+
+  test('updates changed GitLab images and evicts deleted ones from the binary cache', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({
+        complete: true,
+        changes: [],
+        imageChanges: [
+          { path: '/diagram.svg', deleted: false },
+          { path: '/removed.png', deleted: true },
+        ],
+      }),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn(),
+      getBinaryFileMetadata: jest.fn().mockResolvedValue('image-revision-2'),
+      getFileContentsAsBlob: jest
+        .fn()
+        .mockResolvedValue(new Blob(['<svg>updated</svg>'], { type: 'image/svg+xml' })),
+    };
+    const store = createStoreWithClient(client);
+    store.dispatch(setShouldSyncGitLabImages(true));
+    enableAutomaticSync(store);
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      scopeKey: 'all',
+      offlineListingCacheVersion: 1,
+      fileModificationMetadataVersion: 1,
+      imageSyncVersion: 1,
+      imageSyncSha: 'head-1',
+      imageSyncScopeKey: 'all',
+    });
+    await putBinaryCacheRecord({
+      cacheKey: JSON.stringify(['GitLab:test-project', '/diagram.svg']),
+      blob: new Blob(['<svg>old</svg>'], { type: 'image/svg+xml' }),
+      validator: 'image-revision-1',
+    });
+    await putBinaryCacheRecord({
+      cacheKey: JSON.stringify(['GitLab:test-project', '/removed.png']),
+      blob: new Blob(['removed'], { type: 'image/png' }),
+      validator: 'image-revision-old',
+    });
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).toHaveBeenCalledWith('head-1', 'head-2', {
+      signal: expect.any(AbortSignal),
+      includeImages: true,
+    });
+    expect(client.getFileContentsAsBlob).toHaveBeenCalledTimes(1);
+    expect(
+      await getBinaryCacheRecord(JSON.stringify(['GitLab:test-project', '/diagram.svg']))
+    ).toMatchObject({ validator: 'image-revision-2' });
+    expect(
+      await getBinaryCacheRecord(JSON.stringify(['GitLab:test-project', '/removed.png']))
+    ).toBeUndefined();
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({
+      sha: 'head-2',
+      imageSyncSha: 'head-2',
+    });
   });
 });

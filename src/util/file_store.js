@@ -279,6 +279,15 @@ export const getAllBinaryCacheRecords = async () => {
   return requestToPromise(transaction.objectStore(BINARY_CACHE_STORE_NAME).getAll());
 };
 
+export const getAllBinaryCacheKeys = async () => {
+  const database = await openFileStore();
+  if (!database) {
+    return [];
+  }
+  const transaction = database.transaction(BINARY_CACHE_STORE_NAME, 'readonly');
+  return requestToPromise(transaction.objectStore(BINARY_CACHE_STORE_NAME).getAllKeys());
+};
+
 export const getBinaryCacheSummary = async () => {
   const database = await openFileStore();
   if (!database) {

@@ -113,6 +113,15 @@ describe('file store', () => {
     expect(record.lastAccessedAt).toBeTruthy();
   });
 
+  test('lists binary cache keys without loading the cached Blobs', async () => {
+    await fileStore.putBinaryCacheRecord({
+      cacheKey: 'GitLab:project:/image.png',
+      blob: new Blob(['image bytes']),
+    });
+
+    await expect(fileStore.getAllBinaryCacheKeys()).resolves.toEqual(['GitLab:project:/image.png']);
+  });
+
   test('summarizes binary cache size without changing access times', async () => {
     await fileStore.putBinaryCacheRecord({
       cacheKey: 'GitLab:project:/small.svg',

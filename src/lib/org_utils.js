@@ -827,6 +827,7 @@ export const getTodoKeywordSetsAsFlattenedArray = (state) => {
 
 /** Regular expression of file extensions to validate a filename. */
 export const orgFileExtensions = /\.org(_archive)?$/;
+export const imageFileExtensions = /\.(?:apng|avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)$/i;
 
 const addBreadcrumbs = (headers, breadcrumbs, headerId) => {
   const parent = directParentOfHeaderWithId(headers, headerId);

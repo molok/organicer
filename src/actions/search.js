@@ -1,5 +1,6 @@
 import { addSeconds, parseISO } from 'date-fns';
 
+import { imageFileExtensions } from '../lib/org_utils';
 import { getFileRecord, putListingRecord } from '../util/file_store';
 import { saveSyncedFile } from '../util/file_persister';
 import {
@@ -38,16 +39,23 @@ let activeSearchIndexRootPath = null;
 let activeSearchIndexAbortController = null;
 const pendingSearchIndexWrites = new Set();
 
-const callClientMethod = (client, method, args, retryOptions) => {
-  if (client.type === 'GitLab' && retryOptions.signal) {
-    return client[method](...args, { signal: retryOptions.signal });
+const callClientMethod = (client, method, args, retryOptions, methodOptions = {}) => {
+  if (client.type === 'GitLab') {
+    return client[method](...args, { ...methodOptions, signal: retryOptions.signal });
   }
   return client[method](...args);
 };
 
-const directoryEntries = async (client, path, isCurrentRun, retryOptions) => {
+const directoryEntries = async (
+  client,
+  path,
+  isCurrentRun,
+  retryOptions,
+  { includeImages = false } = {}
+) => {
+  const directoryOptions = includeImages ? { includeImages: true } : {};
   let page = await retryOnTooManyRequests(
-    () => callClientMethod(client, 'getDirectoryListing', [path], retryOptions),
+    () => callClientMethod(client, 'getDirectoryListing', [path], retryOptions, directoryOptions),
     retryOptions
   );
   if (!page || !isCurrentRun()) return { entries: [], complete: false };
@@ -61,7 +69,8 @@ const directoryEntries = async (client, path, isCurrentRun, retryOptions) => {
           client,
           'getMoreDirectoryListing',
           [page.additionalSyncBackendState],
-          retryOptions
+          retryOptions,
+          directoryOptions
         ),
       retryOptions
     );
@@ -116,13 +125,14 @@ export const discoverOrgFiles = async (
   isCurrentRun = () => true,
   retryOptions = {},
   rootPath = '',
-  { saveListings = false, folderScope } = {}
+  { saveListings = false, folderScope, includeImageFiles = false } = {}
 ) => {
   const searchRoot = normalizeGlobalSearchRoot(rootPath, client.type);
   const normalizedFolderScope = normalizeOrgSyncFolderScope(folderScope, client.type);
   const directories = [searchRoot];
   const visitedDirectories = new Set();
   const filePaths = new Set();
+  const imagePaths = new Set();
   const issues = [];
 
   while (directories.length && isCurrentRun()) {
@@ -135,14 +145,21 @@ export const discoverOrgFiles = async (
         client,
         directory,
         isCurrentRun,
-        retryOptions
+        retryOptions,
+        { includeImages: includeImageFiles }
       );
       if (!isCurrentRun()) break;
       if (!complete) {
         issues.push(`${directory || '/'}: directory listing was incomplete.`);
       } else if (saveListings) {
         try {
-          await saveDirectoryListing(directory, entries);
+          const savedEntries = includeImageFiles
+            ? entries.filter((entry) => {
+                const path = entry.get ? entry.get('path') : entry.path;
+                return !imageFileExtensions.test(path || '');
+              })
+            : entries;
+          await saveDirectoryListing(directory, savedEntries);
         } catch (error) {
           issues.push(
             `${directory || '/'}: could not cache the directory listing (${error.message || error})`
@@ -169,6 +186,12 @@ export const discoverOrgFiles = async (
           isPathInOrgSyncFolderScope(path, normalizedFolderScope)
         ) {
           filePaths.add(path);
+        } else if (
+          includeImageFiles &&
+          imageFileExtensions.test(path) &&
+          isPathInOrgSyncFolderScope(path, normalizedFolderScope)
+        ) {
+          imagePaths.add(path);
         }
       });
     } catch (error) {
@@ -176,7 +199,11 @@ export const discoverOrgFiles = async (
     }
   }
 
-  return { paths: Array.from(filePaths).sort(), issues };
+  return {
+    paths: Array.from(filePaths).sort(),
+    imagePaths: Array.from(imagePaths).sort(),
+    issues,
+  };
 };
 
 const setSearchIndexProgress = (dispatch, progress) =>
