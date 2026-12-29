@@ -94,6 +94,8 @@ class HeaderBar extends PureComponent {
         to={`/files${directoryPath}`}
         onClick={this.handleBackClick}
         className="header-bar__back-button"
+        aria-label="File browser"
+        title="File browser"
       >
         <i
           className={`fas ${
@@ -101,7 +103,6 @@ class HeaderBar extends PureComponent {
           }`}
           aria-hidden="true"
         />
-        <span className="header-bar__back-button__directory-path">File browser</span>
       </Link>
     );
   }

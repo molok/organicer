@@ -61,3 +61,15 @@ test('shows the local edit date instead of the remote date for a dirty file', ()
     `Local edit: ${format(new Date(localDate), 'PP')}`
   );
 });
+
+test('keeps the file-browser navigation accessible without its wide text label', () => {
+  const { getByRole } = renderHeaderBar({
+    isDirty: false,
+    lastModifiedAt: '2026-10-09T10:00:00.000Z',
+  });
+  const fileBrowserLink = getByRole('link', { name: 'File browser' });
+
+  expect(fileBrowserLink.textContent).toBe('');
+  expect(fileBrowserLink.title).toBe('File browser');
+  expect(fileBrowserLink.querySelector('i').className).toContain('fa-sitemap');
+});
