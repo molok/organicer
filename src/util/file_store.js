@@ -143,15 +143,19 @@ export const deleteFileRecord = (path) => withStore('readwrite', (store) => stor
 // Deletes the record of `path` unless it has unsynced edits. Checks and
 // deletes in one transaction, so a save that makes the record dirty in
 // between cannot be lost.
-export const deleteFileRecordIfClean = (path) =>
-  withStore('readwrite', (store) => {
+export const deleteFileRecordIfClean = async (path) => {
+  let deleted = false;
+  await withStore('readwrite', (store) => {
     const request = store.get(path);
     request.onsuccess = () => {
       if (request.result && !request.result.isDirty) {
         store.delete(path);
+        deleted = true;
       }
     };
   });
+  return deleted;
+};
 
 const isQuotaExceeded = (error) => !!error && error.name === 'QuotaExceededError';
 

@@ -315,6 +315,69 @@ export default (oauthClient) => {
     return cachedDefaultBranch;
   };
 
+  const getRepositorySnapshot = async ({ signal } = {}) => {
+    const branch = await getDefaultBranch(signal);
+    const response = await apiFetch(
+      `${getProjectApi()}/repository/branches/${encodeURIComponent(branch)}`,
+      undefined,
+      signal
+    );
+    if (!response.ok) {
+      throw responseError('branch', response);
+    }
+    const body = await response.json();
+    const sha = body && body.commit && body.commit.id;
+    if (!sha) {
+      throw new Error('GitLab branch response did not include a commit SHA.');
+    }
+    return { branch, sha };
+  };
+
+  const getRepositoryChanges = async (fromSha, toSha, { signal } = {}) => {
+    const params = new URLSearchParams({
+      from: fromSha,
+      to: toSha,
+      straight: 'true',
+    });
+    const response = await apiFetch(
+      `${getProjectApi()}/repository/compare?${params}`,
+      undefined,
+      signal
+    );
+    if (!response.ok) {
+      throw responseError('repository compare', response);
+    }
+    const body = await response.json();
+    if (body.compare_timeout || !Array.isArray(body.diffs)) {
+      return { complete: false, changes: [] };
+    }
+
+    const changes = [];
+    const addPath = (path, deleted = false) => {
+      if (path && /\.org$/i.test(path)) {
+        changes.push({ path: `/${path.replace(/^\/+/, '')}`, deleted });
+      }
+    };
+    body.diffs.forEach((diff) => {
+      const oldPath = diff.old_path;
+      const newPath = diff.new_path;
+      if (diff.deleted_file) {
+        addPath(oldPath, true);
+      } else if (diff.renamed_file && oldPath !== newPath) {
+        addPath(oldPath, true);
+        addPath(newPath);
+      } else {
+        addPath(newPath || oldPath);
+      }
+    });
+
+    const changesByPath = changes.reduce((acc, change) => {
+      acc[change.path] = change;
+      return acc;
+    }, {});
+    return { complete: true, changes: Object.values(changesByPath) };
+  };
+
   const fetchDirectory = async (url, signal) => {
     const response = await apiFetch(url, undefined, signal);
     if (!response.ok) {
@@ -535,6 +598,8 @@ export default (oauthClient) => {
     binaryCacheNamespace: `GitLab:${getPersistedField('gitLabProject')}`,
     isSignedIn,
     isReauthorizationPending,
+    getRepositorySnapshot,
+    getRepositoryChanges,
     isProjectAccessible,
     getDirectoryListing,
     getMoreDirectoryListing,

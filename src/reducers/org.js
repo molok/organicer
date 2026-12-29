@@ -78,6 +78,8 @@ export const parseFile = (state, action) => {
     .setIn(['files', path, 'remoteValidator'], fromJS(remoteValidator || null));
 };
 
+const removeOrgFileFromState = (state, action) => state.deleteIn(['files', action.path]);
+
 const clearSearch = (state) => state.setIn(['search', 'filteredHeaders'], null);
 
 const openHeader = (state, action) => {
@@ -1892,6 +1894,8 @@ const reducer = (state, action) => {
   switch (action.type) {
     case 'PARSE_FILE':
       return parseFile(state, action);
+    case 'REMOVE_ORG_FILE_FROM_STATE':
+      return removeOrgFileFromState(state, action);
     case 'CLEAR_SEARCH':
       return clearSearch(state, action);
     case 'TOGGLE_HEADER_OPENED':

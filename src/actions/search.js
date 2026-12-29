@@ -14,7 +14,7 @@ import {
 import { parseFile, setDirty, setLastSyncAt, setSearchFilterInformation } from './org';
 import { setSearchAllOrgFiles } from './base';
 
-const SEARCH_WORKERS = 3;
+export const ORG_FILE_INDEX_WORKERS = 3;
 let activeSearchIndexRun = 0;
 let activeSearchIndexPromise = null;
 let activeSearchIndexClient = null;
@@ -134,7 +134,16 @@ const loadCachedRecord = (dispatch, path, record) => {
 const currentFileIsDirty = (getState, path) =>
   !!getState().org.present.getIn(['files', path, 'isDirty']);
 
-const indexFile = async ({ path, client, dispatch, getState, isCurrentRun, retryOptions }) => {
+export const indexOrgFile = async ({
+  path,
+  client,
+  dispatch,
+  getState,
+  isCurrentRun,
+  retryOptions,
+  remoteChanged = false,
+  checkDirtyRemote = false,
+}) => {
   const inMemory = loadedInMemory(getState(), path);
   let record;
   try {
@@ -148,19 +157,41 @@ const indexFile = async ({ path, client, dispatch, getState, isCurrentRun, retry
     loadCachedRecord(dispatch, path, record);
   }
 
-  if ((record && record.isDirty) || currentFileIsDirty(getState, path)) {
-    if (record && record.isDirty && !currentFileIsDirty(getState, path)) {
-      dispatch({ type: 'SET_DIRTY', path, isDirty: true });
-    }
-    return { unsynced: true };
-  }
-
-  const hasLocalCopy =
-    loadedInMemory(getState(), path) || (record && typeof record.contents === 'string');
   const currentFile = getState().org.present.getIn(['files', path]);
   const storedValidator =
     plainRemoteValidator(currentFile && currentFile.get('remoteValidator')) ||
     (record && record.remoteValidator);
+  if ((record && record.isDirty) || currentFileIsDirty(getState, path)) {
+    if (record && record.isDirty && !currentFileIsDirty(getState, path)) {
+      dispatch({ type: 'SET_DIRTY', path, isDirty: true });
+    }
+    if (remoteChanged) return { unsynced: true, conflict: true };
+    if (!checkDirtyRemote) return { unsynced: true };
+    if (!storedValidator || typeof client.getFileMetadata !== 'function') {
+      return { unsynced: true, conflict: true };
+    }
+
+    try {
+      const metadata = await retryOnTooManyRequests(
+        () => callClientMethod(client, 'getFileMetadata', [path], retryOptions),
+        retryOptions
+      );
+      if (!isCurrentRun()) return {};
+      return {
+        unsynced: true,
+        conflict: !remoteValidatorMatches(storedValidator, client, metadata),
+      };
+    } catch (error) {
+      return {
+        unsynced: true,
+        conflict: true,
+        issue: `${path}: ${error.message || error} (kept the unsynced local copy)`,
+      };
+    }
+  }
+
+  const hasLocalCopy =
+    loadedInMemory(getState(), path) || (record && typeof record.contents === 'string');
   let metadataValidator = null;
 
   if (hasLocalCopy && storedValidator && typeof client.getFileMetadata === 'function') {
@@ -293,7 +324,7 @@ const runSearchIndex = async ({ dispatch, getState, runId, client, signal, rootP
       if (!path) return;
 
       try {
-        const result = await indexFile({
+        const result = await indexOrgFile({
           path,
           client,
           dispatch,
@@ -328,7 +359,7 @@ const runSearchIndex = async ({ dispatch, getState, runId, client, signal, rootP
   };
 
   await Promise.all(
-    Array.from({ length: Math.min(SEARCH_WORKERS, discovery.paths.length) }, () => worker())
+    Array.from({ length: Math.min(ORG_FILE_INDEX_WORKERS, discovery.paths.length) }, () => worker())
   );
   if (!isCurrentRun()) return;
 

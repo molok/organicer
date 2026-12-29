@@ -17,7 +17,7 @@ import { DragDropContext } from 'react-beautiful-dnd';
 
 import { reorderCaptureTemplate } from './actions/capture';
 import { reorderTags, reorderPropertyList, reorderFileSetting } from './actions/org';
-import { signOut } from './actions/sync_backend';
+import { signOut, syncAllOrgFiles } from './actions/sync_backend';
 import { setDisappearingLoadingMessage, restoreStaticFile } from './actions/base';
 
 import createDropboxSyncBackendClient from './sync_backend_clients/dropbox_sync_backend_client';
@@ -163,7 +163,15 @@ export default class App extends PureComponent {
           return;
         }
         if (isSignedIn) {
-          loadSettingsFromConfigFile(this.store.dispatch, this.store.getState);
+          loadSettingsFromConfigFile(this.store.dispatch, this.store.getState).then(() => {
+            const state = this.store.getState();
+            if (
+              state.syncBackend.get('client') === client &&
+              state.base.get('shouldSyncAllOrgFiles')
+            ) {
+              this.store.dispatch(syncAllOrgFiles());
+            }
+          });
           if (!props.fileStoreAvailable) {
             this.store.dispatch(
               setDisappearingLoadingMessage(

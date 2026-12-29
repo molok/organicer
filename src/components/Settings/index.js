@@ -33,6 +33,8 @@ const Settings = ({
   shouldLiveSync,
   showDeadlineDisplay,
   shouldSyncOnBecomingVisibile,
+  shouldSyncAllOrgFiles,
+  syncAllOrgFilesStatus,
   shouldShowTitleInOrgFile,
   shouldLogIntoDrawer,
   closeSubheadersRecursively,
@@ -112,6 +114,16 @@ const Settings = ({
 
   const handleShouldSyncOnBecomingVisibleChange = () =>
     base.setShouldSyncOnBecomingVisibile(!shouldSyncOnBecomingVisibile);
+
+  const handleShouldSyncAllOrgFilesChange = () => {
+    const shouldEnable = !shouldSyncAllOrgFiles;
+    base.setShouldSyncAllOrgFiles(shouldEnable);
+    if (shouldEnable) {
+      syncBackend.syncAllOrgFiles();
+    } else {
+      syncBackend.cancelSyncAllOrgFiles();
+    }
+  };
 
   const handleGitLabRequestsPerMinuteChange = (event) => {
     const value = parseInt(event.target.value, 10);
@@ -246,6 +258,33 @@ const Settings = ({
           isEnabled={shouldSyncOnBecomingVisibile}
           onToggle={handleShouldSyncOnBecomingVisibleChange}
         />
+      </div>
+
+      <div className="setting-container" data-testid="sync-all-org-files-setting">
+        <div className="setting-label">
+          Keep all Org files in sync
+          <div className="setting-label__description">
+            Keep every remote .org file cached and current. GitLab checks the repository revision
+            first and only processes changed Org files after the initial scan; other backends use
+            per-file revisions where available. Local edits are preserved and reported instead of
+            being overwritten.
+          </div>
+          {syncAllOrgFilesStatus && syncAllOrgFilesStatus.get('status') === 'running' && (
+            <div className="setting-label__description" data-testid="sync-all-org-files-status">
+              Checking Org files: {syncAllOrgFilesStatus.get('completed', 0)}/
+              {syncAllOrgFilesStatus.get('total', 0)}
+            </div>
+          )}
+          {syncAllOrgFilesStatus &&
+            ['complete', 'up-to-date', 'attention', 'error', 'offline', 'unavailable'].includes(
+              syncAllOrgFilesStatus.get('status')
+            ) && (
+              <div className="setting-label__description" data-testid="sync-all-org-files-status">
+                {syncAllOrgFilesStatus.get('message')}
+              </div>
+            )}
+        </div>
+        <Switch isEnabled={shouldSyncAllOrgFiles} onToggle={handleShouldSyncAllOrgFilesChange} />
       </div>
 
       {syncBackendClient && syncBackendClient.type === 'GitLab' && (
@@ -558,6 +597,8 @@ const mapStateToProps = (state) => {
     shouldLiveSync: state.base.get('shouldLiveSync'),
     showDeadlineDisplay: state.base.get('showDeadlineDisplay'),
     shouldSyncOnBecomingVisibile: state.base.get('shouldSyncOnBecomingVisibile'),
+    shouldSyncAllOrgFiles: state.base.get('shouldSyncAllOrgFiles') === true,
+    syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
     syncBackendClient: state.syncBackend.get('client'),
     gitLabRequestsPerMinute: normalizeGitLabRequestsPerMinute(
       state.base.get('gitLabRequestsPerMinute')

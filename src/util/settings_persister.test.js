@@ -6,6 +6,7 @@ import {
   setEnableHeaderSwipeActions,
   setGitLabRequestsPerMinute,
   setSearchAllOrgFiles,
+  setShouldSyncAllOrgFiles,
   setShouldLiveSync,
   setShouldTapTodoToAdvance,
   setTheme,
@@ -80,6 +81,15 @@ describe('Settings persister', () => {
     expect(readInitialState().base.get('searchAllOrgFiles')).toBe(false);
     expect(readInitialState().base.get('searchAllOrgFilesRoot')).toBe('/');
     expect(localStorage.getItem('searchAllOrgFiles')).toBeNull();
+  });
+
+  test('keeping all remote Org files in sync is opt-in and persists', () => {
+    expect(readInitialState().base.get('shouldSyncAllOrgFiles')).toBe(false);
+    store.dispatch(restoreBaseSettings({ shouldStoreSettingsInSyncBackend: false }));
+    store.dispatch(setShouldSyncAllOrgFiles(true));
+    subscribeToChanges(store)();
+
+    expect(readInitialState().base.get('shouldSyncAllOrgFiles')).toBe(true);
   });
 
   test('GitLab API request limit defaults to 90 and persists the configured value', () => {

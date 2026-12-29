@@ -117,6 +117,16 @@ describe('file store', () => {
     expect(await fileStore.getFileRecord('/missing.org')).toBeUndefined();
   });
 
+  test('deletes a clean file record but preserves one with unsynced edits', async () => {
+    await fileStore.putFileRecord({ path: '/clean.org', contents: '* Clean', isDirty: false });
+    await fileStore.putFileRecord({ path: '/dirty.org', contents: '* Dirty', isDirty: true });
+
+    await expect(fileStore.deleteFileRecordIfClean('/clean.org')).resolves.toBe(true);
+    await expect(fileStore.deleteFileRecordIfClean('/dirty.org')).resolves.toBe(false);
+    expect(await fileStore.getFileRecord('/clean.org')).toBeUndefined();
+    expect(await fileStore.getFileRecord('/dirty.org')).toMatchObject({ isDirty: true });
+  });
+
   test('clears all records', async () => {
     await fileStore.putFileRecord({ path: '/a.org', contents: '* A' });
     await fileStore.putBinaryCacheRecord({

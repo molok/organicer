@@ -7,10 +7,13 @@ import { fromJS, List, Map } from 'immutable';
 import thunk from 'redux-thunk';
 
 import rootReducer from '../reducers';
-import { resetFileStoreConnection, putFileRecord } from '../util/file_store';
+import { getFileRecord, resetFileStoreConnection, putFileRecord } from '../util/file_store';
+import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { readInitialState } from '../util/settings_persister';
 import { setSearchFilterInformation } from './org';
+import { setShouldSyncAllOrgFiles } from './base';
 import { cancelGlobalSearchIndex, discoverOrgFiles, indexAllOrgFiles } from './search';
+import { syncAllOrgFiles } from './sync_all_org_files';
 
 const cloneForFakeIndexedDb = (value) => {
   if (value instanceof Blob) {
@@ -383,5 +386,239 @@ describe('global Org search', () => {
       'cancelled'
     );
     expect(store.getState().org.present.hasIn(['files', '/slow.org', 'headers'])).toBe(false);
+  });
+});
+
+describe('keep all Org files synchronized', () => {
+  const enableAutomaticSync = (store) => store.dispatch(setShouldSyncAllOrgFiles(true));
+
+  test('skips discovery and per-file checks when the GitLab branch head is unchanged', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositorySnapshot).toHaveBeenCalledTimes(1);
+    expect(client.getRepositoryChanges).not.toHaveBeenCalled();
+    expect(client.getDirectoryListing).not.toHaveBeenCalled();
+    expect(client.getFileMetadata).not.toHaveBeenCalled();
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('up-to-date');
+  });
+
+  test('uses GitLab compare paths instead of listing the whole repository', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({
+        complete: true,
+        changes: [{ path: '/notes/changed.org', deleted: false }],
+      }),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Updated note\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'commit-2',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).toHaveBeenCalledWith('head-1', 'head-2', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(client.getDirectoryListing).not.toHaveBeenCalled();
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledTimes(1);
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/notes/changed.org', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-2' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('complete');
+  });
+
+  test('keeps a dirty file and does not advance the checkpoint after a remote conflict', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({
+        complete: true,
+        changes: [{ path: '/notes/dirty.org', deleted: false }],
+      }),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    await putFileRecord({
+      path: '/notes/dirty.org',
+      contents: '* Local edit\n',
+      isDirty: true,
+      lastSyncAt: '2026-01-01T00:00:00.000Z',
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'old-commit' },
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getFileMetadata).not.toHaveBeenCalled();
+    expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
+    expect(client.getRepositoryChanges).toHaveBeenCalledTimes(1);
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'total'])).toBe(1);
+    expect(store.getState().base.get('syncAllOrgFilesStatus').toJS()).toMatchObject({
+      status: 'attention',
+      conflictCount: 1,
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-1' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'conflicts'])).toContain(
+      '/notes/dirty.org'
+    );
+  });
+
+  test('keeps the old checkpoint if the GitLab branch moves during reconciliation', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest
+        .fn()
+        .mockResolvedValueOnce({ branch: 'main', sha: 'head-2' })
+        .mockResolvedValueOnce({ branch: 'main', sha: 'head-3' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({
+        complete: true,
+        changes: [{ path: '/notes/changed.org', deleted: false }],
+      }),
+      getDirectoryListing: jest.fn(),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Updated note\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'commit-2',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositorySnapshot).toHaveBeenCalledTimes(2);
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-1' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'status'])).toBe('attention');
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
+      'branch changed during synchronization'
+    );
+  });
+
+  test('falls back to a full scan when GitLab comparison is incomplete', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockResolvedValue({ complete: false, changes: [] }),
+      getDirectoryListing: jest
+        .fn()
+        .mockResolvedValue(listing([{ path: '/notes/full.org', isDirectory: false }])),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Full scan fallback\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'commit-2',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getDirectoryListing).toHaveBeenCalledWith('/', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/notes/full.org', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-2' });
+  });
+
+  test('falls back to a full scan when GitLab cannot compare the saved commit', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
+      getRepositoryChanges: jest.fn().mockRejectedValue(new Error('saved commit is unavailable')),
+      getDirectoryListing: jest
+        .fn()
+        .mockResolvedValue(listing([{ path: '/notes/full.org', isDirectory: false }])),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Full scan after compare error\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'commit-2',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, { branch: 'main', sha: 'head-1' });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getDirectoryListing).toHaveBeenCalledWith('/', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-2' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
+      'GitLab comparison failed; a full scan was used instead'
+    );
+  });
+
+  test('removes clean cached Org files that disappeared from the repository', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn(),
+    };
+    await putFileRecord({
+      path: '/notes/removed.org',
+      contents: '* Removed remotely\n',
+      isDirty: false,
+      lastSyncAt: '2026-01-01T00:00:00.000Z',
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'old-commit' },
+    });
+    const store = createStoreWithClient(client);
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(await getOrgSyncCheckpoint(client)).toMatchObject({ branch: 'main', sha: 'head-1' });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'removedCount'])).toBe(1);
+    expect(await getFileRecord('/notes/removed.org')).toBeUndefined();
+    expect(store.getState().org.present.hasIn(['files', '/notes/removed.org'])).toBe(false);
   });
 });

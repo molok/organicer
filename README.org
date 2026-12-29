@@ -618,6 +618,40 @@ quota, and GitLab can still return 429 when its hourly quota is reached.
 See
 [[https://docs.gitlab.com/user/gitlab_com/rate_limits/][GitLab.com rate limits]].
 
+** Keep all remote Org files in sync
+   :PROPERTIES:
+   :CUSTOM_ID: keep-all-org-files-in-sync
+   :END:
+
+In Settings, enable =Keep all Org files in sync= to cache every remote
+=.org= file on this device and keep the cached copies current. This
+setting is off by default. Organice runs the first complete scan after
+you enable it, then checks again when the app starts, returns online,
+or becomes visible.
+
+On GitLab, organice saves the default branch's commit SHA after a
+successful scan. If the SHA has not changed, it skips directory
+discovery and per-file checks. When it changes, GitLab's compare API
+identifies the changed Org paths, so organice processes only those
+files. If the comparison is incomplete, organice falls back to a full
+scan. If the branch moves during synchronization, it does not advance
+the checkpoint; the next check starts from the last fully reconciled
+commit.
+Other backends use recursive directory discovery and their per-file
+revisions where available.
+
+The setting never overwrites unsynchronized local edits. Local-only
+edits remain pending push (the existing =Live sync= setting controls
+automatic pushes). If a remote change overlaps a dirty local file,
+organice keeps the local copy, reports the path in Settings, and does
+not advance the GitLab checkpoint until the conflict is resolved.
+Clean cached copies of remotely deleted files are removed; dirty or
+currently open copies are retained and reported for attention.
+Checkpoints stay in this browser; the setting itself follows settings
+sync if =Store settings in sync backend= is enabled.
+
+[[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-sync-all-org-files.png]]
+
 * Development
   :PROPERTIES:
   :CUSTOM_ID: development

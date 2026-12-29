@@ -331,6 +331,81 @@ describe('GitLab image attachments', () => {
   });
 });
 
+describe('GitLab repository checkpoints', () => {
+  const response = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+    headers: { get: () => null },
+  });
+
+  const client = () =>
+    createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+  beforeEach(() => {
+    globalThis.fetch = jest.fn();
+    persistField('gitLabProject', 'test-project');
+    persistField('gitLabRequestsPerMinute', 2000);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete globalThis.fetch;
+    localStorage.clear();
+    jest.restoreAllMocks();
+  });
+
+  test('reads the default branch head commit as a repository snapshot', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce(response(200, { default_branch: 'main' }))
+      .mockResolvedValueOnce(response(200, { commit: { id: 'commit-123' } }));
+
+    await expect(client().getRepositorySnapshot()).resolves.toEqual({
+      branch: 'main',
+      sha: 'commit-123',
+    });
+    expect(globalThis.fetch.mock.calls[1][0]).toContain('/repository/branches/main');
+  });
+
+  test('returns only changed Org paths and represents deletions and renames', async () => {
+    globalThis.fetch.mockResolvedValueOnce(
+      response(200, {
+        diffs: [
+          { old_path: 'notes/a.org', new_path: 'notes/a.org' },
+          { old_path: 'notes/old.org', new_path: 'notes/new.org', renamed_file: true },
+          { old_path: 'deleted.org', new_path: 'deleted.org', deleted_file: true },
+          { old_path: 'README.md', new_path: 'README.md' },
+        ],
+      })
+    );
+
+    await expect(client().getRepositoryChanges('old-sha', 'new-sha')).resolves.toEqual({
+      complete: true,
+      changes: [
+        { path: '/notes/a.org', deleted: false },
+        { path: '/notes/old.org', deleted: true },
+        { path: '/notes/new.org', deleted: false },
+        { path: '/deleted.org', deleted: true },
+      ],
+    });
+    expect(globalThis.fetch.mock.calls[0][0]).toContain('/repository/compare?');
+    expect(globalThis.fetch.mock.calls[0][0]).toContain('straight=true');
+  });
+
+  test('flags a timed-out comparison so the caller can fall back to a full scan', async () => {
+    globalThis.fetch.mockResolvedValueOnce(response(200, { compare_timeout: true, diffs: [] }));
+
+    await expect(client().getRepositoryChanges('old-sha', 'new-sha')).resolves.toEqual({
+      complete: false,
+      changes: [],
+    });
+  });
+});
+
 describe('createGitlabOAuth', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => jest.restoreAllMocks());

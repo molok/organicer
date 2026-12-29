@@ -170,6 +170,12 @@ export const persistableFields = [
   },
   {
     category: 'base',
+    name: 'shouldSyncAllOrgFiles',
+    type: 'boolean',
+    default: false,
+  },
+  {
+    category: 'base',
     name: 'shouldShowTitleInOrgFile',
     type: 'boolean',
   },
@@ -497,7 +503,7 @@ export const loadSettingsFromConfigFile = (dispatch, getState) => {
     default:
   }
 
-  fileContentsPromise
+  return fileContentsPromise
     .then((configFileContents) => {
       try {
         let config;

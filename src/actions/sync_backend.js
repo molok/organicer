@@ -18,6 +18,7 @@ import {
   putListingRecord,
 } from '../util/file_store';
 import { cancelGlobalSearchIndex } from './search';
+import { cancelSyncAllOrgFiles, syncAllOrgFiles } from './sync_all_org_files';
 import { clearInFlightBinaryFileRequests } from '../util/binary_file_cache';
 import { remoteValidatorRecord } from '../util/remote_file_validator';
 import { createGitlabOAuth } from '../sync_backend_clients/gitlab_sync_backend_client';
@@ -31,8 +32,11 @@ import pathParse from 'path-parse';
 
 import { List, Map, Set } from 'immutable';
 
+export { cancelSyncAllOrgFiles, syncAllOrgFiles };
+
 export const signOut = () => (dispatch, getState) => {
   const searchIndexCancellation = dispatch(cancelGlobalSearchIndex());
+  const orgSyncCancellation = dispatch(cancelSyncAllOrgFiles());
   clearInFlightBinaryFileRequests();
   switch (getState().syncBackend.get('client', {}).type) {
     case 'WebDAV':
@@ -69,7 +73,7 @@ export const signOut = () => (dispatch, getState) => {
   if (localStorageAvailable) {
     localStorage.clear();
   }
-  return Promise.resolve(searchIndexCancellation)
+  return Promise.all([searchIndexCancellation, orgSyncCancellation])
     .catch(() => {})
     .then(() =>
       clearFileStore().catch((error) => console.warn('Could not delete local file copies', error))

@@ -122,6 +122,16 @@ export const setShouldSyncOnBecomingVisibile = (shouldSyncOnBecomingVisibile) =>
   shouldSyncOnBecomingVisibile,
 });
 
+export const setShouldSyncAllOrgFiles = (shouldSyncAllOrgFiles) => ({
+  type: 'SET_SHOULD_SYNC_ALL_ORG_FILES',
+  shouldSyncAllOrgFiles,
+});
+
+export const setSyncAllOrgFilesStatus = (status) => ({
+  type: 'SET_SYNC_ALL_ORG_FILES_STATUS',
+  status,
+});
+
 export const setShouldShowTitleInOrgFile = (shouldShowTitleInOrgFile) => ({
   type: 'SET_SHOULD_SHOW_TITLE_IN_ORG_FILE',
   shouldShowTitleInOrgFile,

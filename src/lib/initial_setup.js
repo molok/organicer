@@ -1,6 +1,7 @@
 import { debounce } from 'lodash';
 
 import { setPath, sync } from '../actions/org';
+import { syncAllOrgFiles } from '../actions/sync_backend';
 import { setIsOnline } from '../actions/base';
 import { STATIC_FILE_PREFIX } from './org_utils';
 
@@ -21,6 +22,9 @@ export function listenToNetworkConnectionEvents(store) {
     // too soon to actually do network requests.
     setTimeout(() => {
       sync({ shouldSuppressMessages: true, forceAction: 'manual' })(store.dispatch, store.getState);
+      if (store.getState().base.get('shouldSyncAllOrgFiles')) {
+        store.dispatch(syncAllOrgFiles());
+      }
     }, 2000);
   };
 }
@@ -53,10 +57,10 @@ export function listenToBrowserButtons(store) {
 // BEGIN: Sync on Becoming Visible
 
 const dispatchSync = (store) => {
-  if (
-    store.getState().syncBackend.get('client') &&
-    store.getState().base.get('shouldSyncOnBecomingVisibile')
-  ) {
+  const state = store.getState();
+  if (!state.syncBackend.get('client')) return;
+
+  if (state.base.get('shouldSyncOnBecomingVisibile')) {
     const path = store.getState().org.present.get('path');
     let filesToLoadOnStartup = store
       .getState()
@@ -73,6 +77,10 @@ const dispatchSync = (store) => {
     filesToLoadOnStartup.forEach((path) => {
       sync({ path, shouldSuppressMessages: true })(store.dispatch, store.getState);
     });
+  }
+
+  if (state.base.get('shouldSyncAllOrgFiles')) {
+    store.dispatch(syncAllOrgFiles());
   }
 };
 

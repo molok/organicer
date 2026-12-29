@@ -1,0 +1,11 @@
+import { test, expect } from '../../fixtures.js';
+
+test('documents the all-Org-files sync setting in the tutorial', async ({ page, sample }) => {
+  await sample.open();
+  await expect(sample.header('Syncing')).toBeVisible();
+  await sample.expand('Syncing');
+  await expect(
+    page.getByText('To keep every remote Org file cached and current on this device')
+  ).toBeVisible();
+  await expect(page.getByText('This setting is off by default.', { exact: false })).toBeVisible();
+});

@@ -36,6 +36,12 @@ const setShowDeadlineDisplay = (state, action) =>
 const setShouldSyncOnBecomingVisibile = (state, action) =>
   state.set('shouldSyncOnBecomingVisibile', action.shouldSyncOnBecomingVisibile);
 
+const setShouldSyncAllOrgFiles = (state, action) =>
+  state.set('shouldSyncAllOrgFiles', action.shouldSyncAllOrgFiles);
+
+const setSyncAllOrgFilesStatus = (state, action) =>
+  state.set('syncAllOrgFilesStatus', fromJS(action.status));
+
 const setShouldShowTitleInOrgFile = (state, action) =>
   state.set('shouldShowTitleInOrgFile', action.shouldShowTitleInOrgFile);
 
@@ -223,6 +229,10 @@ export default (state = Map(), action) => {
       return setShowDeadlineDisplay(state, action);
     case 'SET_SHOULD_SYNC_ON_BECOMING_VISIBLE':
       return setShouldSyncOnBecomingVisibile(state, action);
+    case 'SET_SHOULD_SYNC_ALL_ORG_FILES':
+      return setShouldSyncAllOrgFiles(state, action);
+    case 'SET_SYNC_ALL_ORG_FILES_STATUS':
+      return setSyncAllOrgFilesStatus(state, action);
     case 'SET_SHOULD_SHOW_TITLE_IN_ORG_FILE':
       return setShouldShowTitleInOrgFile(state, action);
     case 'SET_SHOULD_LOG_INTO_DRAWER':

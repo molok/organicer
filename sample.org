@@ -123,6 +123,7 @@ Otherwise, it'll ask what you want to do.
 This button isn't enabled in this demo :)
 
 If you'd like to automatically push changes as you make them, you can enable "Live sync" in settings.
+
 ** Undo / Redo
    When you're signed in, you'll have =undo= and =redo= buttons in the
    headerbar.
@@ -581,6 +582,8 @@ SCHEDULED: <2018-09-17 Mon>
    <2020-02-17 Mon>
 * Syncing
 organice pulls down your org files from Dropbox, GitLab, Forgejo, or WebDAV. Click the "Sign in" button in the upper right hand corner to sign in with either of them and authenticate organice.
+
+To keep every remote Org file cached and current on this device, sign in and enable "Keep all Org files in sync" in Settings. The first run checks every .org file. Later, GitLab checks the repository revision and only processes changed Org files; other backends use per-file revisions where available. Unsynced local edits are kept and reported instead of being overwritten. This setting is off by default.
 
 ** Backups
 The first time you push changes from organice back up to your chosen sync service, organice will make a backup of the original file first. It'll be named {your-file-name}.organice-bak. Dropbox keeps a full version history of your files for you, but this is an additional precaution in case something goes wrong pushing the file back up.
