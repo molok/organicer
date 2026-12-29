@@ -10,7 +10,7 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 * [2026-12-29 Tue]
 ** Added
 *** Keep all remote Org files in sync
-    - Enable this opt-in setting to cache and update every remote =.org= file. GitLab checks the branch commit first and processes only changed Org files after the initial scan; incomplete comparisons fall back to a full scan. Unsynced local edits are preserved and reported. [[https://github.com/200ok-ch/organice/pull/PR_NUMBER][Pull request]]
+    - Enable this opt-in setting to cache and update every remote =.org= file. GitLab checks the branch commit first and processes only changed Org files after the initial scan; incomplete comparisons fall back to a full scan. Unsynced local edits are preserved and reported. [[https://github.com/200ok-ch/organice/issues/1174][Feature request]]
 *** Search all remote Org files
     - Search can index remote =.org= files, including unopened files, from the backend root or a selected folder. The global-search panel is collapsed below the search field; folder autocomplete suggests existing directories at each path level and accepts paths with or without a trailing slash. The checkbox is off for each query and must be explicitly enabled; changing the query or closing Search turns it off. Scans show progress, reuse unchanged cached files when possible, and retry rate-limited requests. GitLab API pacing is configurable in Settings up to 2,000 requests per minute.
 ** Changed
