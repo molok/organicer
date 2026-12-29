@@ -37,6 +37,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 *** Remove the Help shortcut from the top bar
     - The Help icon no longer takes up space beside the file and navigation controls.
 ** Fixed
+*** Clarify GitLab directory failures without an HTTP response
+    - The File Browser now logs transient GitLab connection failures as unavailable responses and shows a saved listing when one exists.
 *** Keep underscores visible in the File Browser
     - File and folder rows now have enough line height to show underscores instead of clipping them below the text.
 *** Ignore offline cache entries without a file path

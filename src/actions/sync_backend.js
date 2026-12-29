@@ -1,4 +1,9 @@
 import { ActionCreators } from 'redux-undo';
+import {
+  ErrorServerError,
+  ErrorTemporarilyUnavailable,
+  ErrorUnknown,
+} from '@bity/oauth2-auth-code-pkce';
 
 import {
   hideLoadingMessage,
@@ -245,12 +250,27 @@ export const getDirectoryListing = (path) => (dispatch, getState) => {
         );
         dispatch(signOut());
       } else {
-        console.error(
-          `Could not get ${
-            clientType || 'sync backend'
-          } directory listing for ${path} (HTTP ${status}):`,
-          error
-        );
+        const directoryPath = path || '/';
+        const isGitLabTransportError =
+          clientType === 'GitLab' &&
+          (error instanceof ErrorUnknown ||
+            error instanceof ErrorServerError ||
+            error instanceof ErrorTemporarilyUnavailable ||
+            (error instanceof TypeError && /fetch|network/i.test(error.message)));
+        if (isGitLabTransportError) {
+          console.warn(
+            `GitLab could not load the directory listing for ${directoryPath} because no API response was received (${String(
+              error
+            )}). Using a saved listing if available.`
+          );
+        } else {
+          console.error(
+            `Could not get ${
+              clientType || 'sync backend'
+            } directory listing for ${directoryPath} (HTTP ${status}):`,
+            error
+          );
+        }
         if (getState().syncBackend.get('currentPath') === path) {
           return dispatch(showSavedListing(path));
         }

@@ -1,4 +1,5 @@
 import { List, Map, Set } from 'immutable';
+import { ErrorUnknown } from '@bity/oauth2-auth-code-pkce';
 
 import { getDirectoryListing, isAuthenticationErrorForSyncBackend } from './sync_backend';
 import syncBackendReducer from '../reducers/sync_backend';
@@ -16,6 +17,10 @@ describe('getDirectoryListing', () => {
     getListingRecord.mockResolvedValue(undefined);
     getOfflinePaths.mockResolvedValue({ files: [], folders: [] });
     putListingRecord.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   test('shows the saved listing when there is no authenticated sync client', () => {
@@ -62,6 +67,30 @@ describe('getDirectoryListing', () => {
       isLoading: false,
     });
     expect(actions.some(({ type }) => type === 'SET_TOAST_MESSAGE')).toBe(false);
+  });
+
+  test('logs GitLab OAuth network failures without an unknown HTTP status', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const client = {
+      type: 'GitLab',
+      getDirectoryListing: jest.fn(() => Promise.reject(new ErrorUnknown())),
+    };
+    const state = {
+      base: Map({ online: true }),
+      syncBackend: Map({ client, currentPath: '' }),
+      org: { present: Map({ files: Map() }) },
+    };
+    const getState = () => state;
+    const dispatch = (action) =>
+      typeof action === 'function' ? action(dispatch, getState) : action;
+
+    await dispatch(getDirectoryListing(''));
+
+    expect(warn).toHaveBeenCalledWith(
+      'GitLab could not load the directory listing for / because no API response was received (ErrorUnknown). Using a saved listing if available.'
+    );
+    expect(error).not.toHaveBeenCalled();
   });
 
   test('keeps the loading state active when a newer client replaces a request', async () => {
