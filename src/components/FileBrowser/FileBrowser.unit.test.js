@@ -1,9 +1,9 @@
 import React from 'react';
 import { cleanup, render } from '@testing-library/react';
-import { fromJS } from 'immutable';
+import { fromJS, Map, Set } from 'immutable';
 import { MemoryRouter } from 'react-router-dom';
 
-import { FileBrowserView } from './';
+import { FileBrowserView, getOrgFileSyncIndicator } from './';
 
 jest.mock('./components/ActionDrawer', () => () => null);
 
@@ -62,6 +62,63 @@ test('shows inline placeholders for a first directory load', () => {
   expect(getByTestId('file-browser-list').getAttribute('aria-busy')).toBe('true');
   expect(container.querySelectorAll('.file-browser__file-list__skeleton')).toHaveLength(4);
   expect(container.textContent).not.toContain('Getting listing');
+});
+
+test('shows offline availability and sync scope on Org file rows', () => {
+  const { getByRole } = render(
+    <MemoryRouter>
+      <FileBrowserView
+        path="/notes"
+        currentPath="/notes"
+        listing={fromJS([
+          { id: 'ready', name: 'ready.org', path: '/notes/ready.org', isDirectory: false },
+          { id: 'pending', name: 'pending.org', path: '/notes/pending.org', isDirectory: false },
+        ])}
+        hasMore={false}
+        isLoadingMore={false}
+        offline={Map({ availablePaths: Set(['/notes/ready.org']) })}
+        isOnline={false}
+        syncBackendType="WebDAV"
+        shouldSyncAllOrgFiles
+        orgSyncFolderScope={{ mode: 'include', folders: ['/notes'] }}
+        orgFiles={Map()}
+        loadingFilePaths={Set()}
+        syncBackend={{ getDirectoryListing: jest.fn() }}
+      />
+    </MemoryRouter>
+  );
+
+  expect(
+    getByRole('img', { name: 'Cached for offline use and included in automatic sync.' })
+  ).toBeTruthy();
+  expect(
+    getByRole('img', {
+      name: 'Included in automatic sync; not cached on this device yet.',
+    })
+  ).toBeTruthy();
+});
+
+test('prioritizes file conflicts and local edits in the sync status', () => {
+  const folderScope = { mode: 'include', folders: ['/notes'] };
+  const conflict = getOrgFileSyncIndicator({
+    path: '/notes/conflict.org',
+    isSyncEnabled: true,
+    folderScope,
+    loadingFilePaths: Set(),
+    syncStatus: fromJS({ conflicts: ['/notes/conflict.org'] }),
+  });
+  const dirty = getOrgFileSyncIndicator({
+    path: '/notes/dirty.org',
+    loadedFile: Map({ isDirty: true }),
+    isSyncEnabled: true,
+    folderScope,
+    loadingFilePaths: Set(),
+  });
+
+  expect(conflict.className).toContain('file-browser__sync-status--attention');
+  expect(conflict.label).toContain('Sync needs attention');
+  expect(dirty.className).toContain('file-browser__sync-status--pending');
+  expect(dirty.label).toContain('Local edits are waiting to sync');
 });
 
 test('hides the previous folder while retaining a saved listing during refresh', () => {

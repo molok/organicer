@@ -136,6 +136,12 @@ export const setShouldSyncAllOrgFiles = (shouldSyncAllOrgFiles) => ({
   shouldSyncAllOrgFiles,
 });
 
+export const setOrgSyncFolderScope = (scopeKey, scope) => ({
+  type: 'SET_ORG_SYNC_FOLDER_SCOPE',
+  scopeKey,
+  scope,
+});
+
 export const setSyncAllOrgFilesStatus = (status) => ({
   type: 'SET_SYNC_ALL_ORG_FILES_STATUS',
   status,

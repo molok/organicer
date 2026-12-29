@@ -16,7 +16,7 @@ import {
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { readInitialState } from '../util/settings_persister';
 import { setSearchFilterInformation } from './org';
-import { setIsOnline, setShouldSyncAllOrgFiles } from './base';
+import { setIsOnline, setOrgSyncFolderScope, setShouldSyncAllOrgFiles } from './base';
 import { cancelGlobalSearchIndex, discoverOrgFiles, indexAllOrgFiles } from './search';
 import { syncAllOrgFiles } from './sync_all_org_files';
 import { getDirectoryListing as loadDirectoryListing } from './sync_backend';
@@ -106,6 +106,44 @@ describe('global Org search', () => {
         { path: '/second.org', isDirectory: false },
       ]),
     });
+  });
+
+  test('scans selected folder subtrees and caches their parent listings', async () => {
+    const client = {
+      type: 'WebDAV',
+      getDirectoryListing: jest.fn((path) => {
+        const listings = {
+          '/': [
+            { path: '/notes', isDirectory: true },
+            { path: '/outside', isDirectory: true },
+          ],
+          '/notes': [
+            { path: '/notes/work', isDirectory: true },
+            { path: '/notes/private', isDirectory: true },
+            { path: '/notes/readme.org', isDirectory: false },
+          ],
+          '/notes/work': [{ path: '/notes/work/today.org', isDirectory: false }],
+        };
+        return Promise.resolve(listing(listings[path] || []));
+      }),
+      getMoreDirectoryListing: jest.fn(),
+    };
+
+    const result = await discoverOrgFiles(client, undefined, {}, '/', {
+      saveListings: true,
+      folderScope: { mode: 'include', folders: ['/notes/work'] },
+    });
+
+    expect(result.paths).toEqual(['/notes/work/today.org']);
+    expect(client.getDirectoryListing.mock.calls.map(([path]) => path)).toEqual([
+      '/',
+      '/notes',
+      '/notes/work',
+    ]);
+    expect(await getListingRecord('/')).toBeTruthy();
+    expect(await getListingRecord('/notes')).toBeTruthy();
+    expect(await getListingRecord('/notes/work')).toBeTruthy();
+    expect(await getListingRecord('/notes/private')).toBeUndefined();
   });
 
   test('discovers only Org files within the selected root folder', async () => {
@@ -407,6 +445,97 @@ describe('global Org search', () => {
 describe('keep all Org files synchronized', () => {
   const enableAutomaticSync = (store) => store.dispatch(setShouldSyncAllOrgFiles(true));
 
+  test('applies a changed include scope with a full scan and preserves out-of-scope cache', async () => {
+    const client = {
+      type: 'GitLab',
+      binaryCacheNamespace: 'GitLab:test-project',
+      getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-1' }),
+      getRepositoryChanges: jest.fn(),
+      getDirectoryListing: jest.fn((path) => {
+        const listings = {
+          '/': [
+            { path: '/notes', isDirectory: true },
+            { path: '/archive', isDirectory: true },
+          ],
+          '/notes': [
+            { path: '/notes/selected', isDirectory: true },
+            { path: '/notes/unselected', isDirectory: true },
+          ],
+          '/notes/selected': [{ path: '/notes/selected/current.org', isDirectory: false }],
+        };
+        return Promise.resolve(listing(listings[path] || []));
+      }),
+      getMoreDirectoryListing: jest.fn(),
+      getFileMetadata: jest.fn(),
+      getFileContentsAndMetadata: jest.fn().mockResolvedValue({
+        contents: '* Current selection\n',
+        lastModifiedAt: '2026-01-02T00:00:00.000Z',
+        remoteValidator: 'current-commit',
+      }),
+    };
+    const store = createStoreWithClient(client);
+    saveOrgSyncCheckpoint(client, {
+      branch: 'main',
+      sha: 'head-1',
+      scopeKey: 'all',
+      offlineListingCacheVersion: 1,
+      fileModificationMetadataVersion: 1,
+    });
+    store.dispatch(
+      setOrgSyncFolderScope('GitLab:test-project', {
+        mode: 'include',
+        folders: ['/notes/selected'],
+      })
+    );
+    await putFileRecord({
+      path: '/notes/selected/old.org',
+      contents: '* Removed in this folder\n',
+      isDirty: false,
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'old' },
+    });
+    await putFileRecord({
+      path: '/archive/clean.org',
+      contents: '* Outside scope\n',
+      isDirty: false,
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'outside' },
+    });
+    await putFileRecord({
+      path: '/archive/dirty.org',
+      contents: '* Local edit outside scope\n',
+      isDirty: true,
+      remoteValidator: { namespace: 'GitLab:test-project', value: 'dirty' },
+    });
+    enableAutomaticSync(store);
+
+    await store.dispatch(syncAllOrgFiles());
+
+    expect(client.getRepositoryChanges).not.toHaveBeenCalled();
+    expect(client.getDirectoryListing.mock.calls.map(([path]) => path)).toEqual([
+      '/',
+      '/notes',
+      '/notes/selected',
+    ]);
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledTimes(1);
+    expect(client.getFileContentsAndMetadata).toHaveBeenCalledWith('/notes/selected/current.org', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(await getFileRecord('/notes/selected/old.org')).toBeUndefined();
+    expect(await getFileRecord('/archive/clean.org')).toMatchObject({
+      contents: '* Outside scope\n',
+    });
+    expect(await getFileRecord('/archive/dirty.org')).toMatchObject({
+      contents: '* Local edit outside scope\n',
+      isDirty: true,
+    });
+    expect(getOrgSyncCheckpoint(client)).toMatchObject({
+      sha: 'head-1',
+      scopeKey: '{"mode":"include","folders":["/notes/selected"]}',
+    });
+    expect(store.getState().base.getIn(['syncAllOrgFilesStatus', 'message'])).toContain(
+      'in selected folders'
+    );
+  });
+
   test('backfills offline folder listings for an existing GitLab checkpoint', async () => {
     const client = {
       type: 'GitLab',
@@ -544,7 +673,10 @@ describe('keep all Org files synchronized', () => {
       getRepositorySnapshot: jest.fn().mockResolvedValue({ branch: 'main', sha: 'head-2' }),
       getRepositoryChanges: jest.fn().mockResolvedValue({
         complete: true,
-        changes: [{ path: '/notes/changed.org', deleted: false }],
+        changes: [
+          { path: '/notes/changed.org', deleted: false },
+          { path: '/archive/ignored.org', deleted: false },
+        ],
       }),
       getDirectoryListing: jest.fn().mockResolvedValue(listing([])),
       getMoreDirectoryListing: jest.fn(),
@@ -556,9 +688,16 @@ describe('keep all Org files synchronized', () => {
       }),
     };
     const store = createStoreWithClient(client);
+    store.dispatch(
+      setOrgSyncFolderScope('GitLab:test-project', {
+        mode: 'exclude',
+        folders: ['/archive'],
+      })
+    );
     saveOrgSyncCheckpoint(client, {
       branch: 'main',
       sha: 'head-1',
+      scopeKey: '{"mode":"exclude","folders":["/archive"]}',
       offlineListingCacheVersion: 1,
     });
     enableAutomaticSync(store);

@@ -7,6 +7,11 @@ import { deleteFileRecordIfClean, getAllFileRecords } from '../util/file_store';
 import { getOrgSyncCheckpoint, saveOrgSyncCheckpoint } from '../util/org_sync_checkpoint';
 import { plainRemoteValidator } from '../util/remote_file_validator';
 import {
+  getOrgSyncFolderScope,
+  isPathInOrgSyncFolderScope,
+  orgSyncFolderScopeFingerprint,
+} from '../util/org_sync_folder_scope';
+import {
   cacheOfflineDirectoryListings,
   discoverOrgFiles,
   indexOrgFile,
@@ -84,6 +89,15 @@ const getAffectedDirectoryPaths = (paths, client) => {
 };
 
 const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) => {
+  const folderScope = getOrgSyncFolderScope(getState().base.get('orgSyncFolderScopes'), client);
+  const scopeFingerprint = orgSyncFolderScopeFingerprint(folderScope, client && client.type);
+  const scopeDescription =
+    folderScope.mode === 'include'
+      ? ' in selected folders'
+      : folderScope.mode === 'exclude'
+      ? ' outside excluded folders'
+      : '';
+  const noFoldersSelected = folderScope.mode === 'include' && !folderScope.folders.length;
   const isCurrentRun = () =>
     activeOrgSyncRun === runId &&
     activeOrgSyncClient === client &&
@@ -182,13 +196,22 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
       metadataCacheBackfill =
         !!checkpoint &&
         checkpoint.fileModificationMetadataVersion !== FILE_MODIFICATION_METADATA_VERSION;
-      const sameCheckpoint =
+      const sameRepositorySnapshot =
         checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha === snapshot.sha;
+      const sameScope =
+        checkpoint &&
+        (checkpoint.scopeKey === scopeFingerprint ||
+          (!checkpoint.scopeKey && scopeFingerprint === 'all'));
+      const sameCheckpoint = sameRepositorySnapshot && sameScope;
       if (metadataCacheBackfill) {
-        metadataBackfillPaths = await getCachedOrgPathsMissingModifiedAt(client, getState);
+        metadataBackfillPaths = (
+          await getCachedOrgPathsMissingModifiedAt(client, getState)
+        ).filter((path) => isPathInOrgSyncFolderScope(path, folderScope));
         if (!isCurrentRun()) return;
       }
-      if (sameCheckpoint && !listingCacheBackfill && !metadataCacheBackfill) {
+      if (checkpoint && !sameScope) {
+        fallbackMessage = 'The folder scope changed; a full scan applied the new selection.';
+      } else if (sameCheckpoint && !listingCacheBackfill && !metadataCacheBackfill) {
         const dirtyPaths = await getDirtyOrgPaths(getState);
         if (!isCurrentRun()) return;
         updateStatus({
@@ -208,7 +231,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           checkpointSaved: true,
           message: dirtyPaths.size
             ? `The remote repository is unchanged. ${dirtyPaths.size} local Org file(s) still have edits pending push.`
-            : 'All remote Org files are up to date.',
+            : noFoldersSelected
+            ? 'No folders are selected; no remote Org files were synchronized.'
+            : `All remote Org files${scopeDescription} are up to date.`,
         });
         return;
       }
@@ -222,10 +247,15 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         }
       } else if (listingCacheBackfill) {
         listingOnlyBackfill = !!sameCheckpoint;
-        if (!listingOnlyBackfill) {
+        if (!listingOnlyBackfill && !fallbackMessage) {
           fallbackMessage = 'Folder listings are being refreshed during a full scan.';
         }
-      } else if (checkpoint && checkpoint.branch === snapshot.branch && checkpoint.sha) {
+      } else if (
+        checkpoint &&
+        sameScope &&
+        checkpoint.branch === snapshot.branch &&
+        checkpoint.sha
+      ) {
         try {
           const comparison = await retryOnTooManyRequests(
             () => client.getRepositoryChanges(checkpoint.sha, snapshot.sha, { signal }),
@@ -234,7 +264,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           if (!isCurrentRun()) return;
           if (comparison.complete) {
             fullScan = false;
-            changes = comparison.changes;
+            changes = comparison.changes.filter((change) =>
+              isPathInOrgSyncFolderScope(change.path, folderScope)
+            );
           } else {
             fallbackMessage = 'GitLab comparison was incomplete; a full scan was used instead.';
           }
@@ -262,6 +294,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     updateStatus({ status: 'running', stage: 'discovering', completed, total });
     const discovery = await discoverOrgFiles(client, isCurrentRun, retryOptions, '/', {
       saveListings: true,
+      folderScope,
     });
     if (!isCurrentRun()) return;
     paths = discovery.paths;
@@ -364,6 +397,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
             namespace &&
             validator &&
             validator.namespace === namespace &&
+            isPathInOrgSyncFolderScope(record.path, folderScope) &&
             !remotePaths.has(record.path)
           );
         })
@@ -378,6 +412,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
           namespace &&
           validator &&
           validator.namespace === namespace &&
+          isPathInOrgSyncFolderScope(path, folderScope) &&
           !remotePaths.has(path)
         ) {
           stalePaths.add(path);
@@ -460,6 +495,7 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
         checkpointSaved = !!saveOrgSyncCheckpoint(client, {
           branch: snapshot.branch,
           sha: snapshot.sha,
+          scopeKey: scopeFingerprint,
           completedAt: new Date().toISOString(),
           offlineListingCacheVersion: OFFLINE_LISTING_CACHE_VERSION,
           fileModificationMetadataVersion: FILE_MODIFICATION_METADATA_VERSION,
@@ -495,7 +531,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     ? pathsToIndex.length
       ? `Saved folder listings and refreshed metadata for ${pathsToIndex.length} cached Org file(s); file contents were not rechecked.`
       : 'Saved folder listings for offline browsing; file contents were not rechecked.'
-    : `Checked ${checkedCount} remote Org file(s); updated ${downloadedCount}.`;
+    : noFoldersSelected
+    ? 'No folders are selected; no remote Org files were synchronized.'
+    : `Checked ${checkedCount} remote Org file(s)${scopeDescription}; updated ${downloadedCount}.`;
   if (conflictPaths.length || issueCount) {
     status = 'attention';
     message = `Synchronization needs attention: ${conflictPaths.length} local/remote conflict(s), ${issueCount} issue(s).`;
@@ -507,7 +545,9 @@ const runAllOrgFileSync = async ({ dispatch, getState, client, runId, signal }) 
     }
   } else if (!downloadedCount && !removedCount && !listingOnlyBackfill) {
     status = 'up-to-date';
-    message = 'All remote Org files are up to date.';
+    message = noFoldersSelected
+      ? 'No folders are selected; no remote Org files were synchronized.'
+      : `All remote Org files${scopeDescription} are up to date.`;
   }
   if (dirtyPaths.size) {
     message += ` ${dirtyPaths.size} local Org file(s) still have edits pending push.`;

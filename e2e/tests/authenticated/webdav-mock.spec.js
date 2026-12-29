@@ -433,6 +433,46 @@ test.describe('WebDAV Mock Tests', () => {
       expect(await getTitleLineHeightRatio(orgFileTitle)).toBeGreaterThanOrEqual(1.29);
     });
 
+    test('syncs selected folders and marks per-file offline status', async ({ page }) => {
+      webdavMock.addMockFile('/notes/keep/cached.org', '* Kept offline\n');
+      webdavMock.addMockFile('/notes/outside/not-cached.org', '* Outside the scope\n');
+      await signInViaLocalStorage(page);
+      await page.goto('/settings');
+
+      const scope = page.getByTestId('org-sync-folder-scope');
+      await scope.getByTestId('org-sync-folder-scope-mode').selectOption('include');
+      await scope.getByTestId('org-sync-folder-scope-browse').click();
+      await scope
+        .locator('[data-testid="org-sync-folder-row"][data-folder-path="/notes"]')
+        .getByTestId('org-sync-folder-open')
+        .click();
+      await scope
+        .locator('[data-testid="org-sync-folder-row"][data-folder-path="/notes/keep"]')
+        .getByTestId('org-sync-folder-checkbox')
+        .check();
+      await scope.getByTestId('org-sync-folder-scope-apply').click();
+
+      const setting = page.getByTestId('sync-all-org-files-setting');
+      await setting.locator('.switch').click();
+      await expect(page.getByTestId('sync-all-org-files-status')).toContainText(
+        'Checked 1 remote Org file(s) in selected folders; updated 1'
+      );
+
+      await page.goto('/files/notes/keep');
+      await expect(
+        page.getByRole('img', {
+          name: 'Cached for offline use and included in automatic sync.',
+        })
+      ).toBeVisible();
+
+      await page.goto('/files/notes/outside');
+      await expect(
+        page.getByRole('img', {
+          name: 'Not cached for offline use; outside automatic all-file sync scope.',
+        })
+      ).toBeVisible();
+    });
+
     test('shows action feedback in a small bottom toast', async ({ page }) => {
       await signInViaLocalStorage(page);
       await expect(page.getByTestId('app-toast')).toHaveCount(0);

@@ -1,0 +1,91 @@
+@import '../../colors.css';
+
+.org-sync-folder-scope {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+  font-size: 14px;
+}
+
+.org-sync-folder-scope__mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.org-sync-folder-scope__mode select {
+  max-width: 100%;
+}
+
+.org-sync-folder-scope__description {
+  margin-top: 0;
+}
+
+.org-sync-folder-scope__selection {
+  display: grid;
+  gap: 8px;
+}
+
+.org-sync-folder-scope__selected-list,
+.org-sync-folder-scope__folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.org-sync-folder-scope__selected-list li,
+.org-sync-folder-scope__folder-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--base2);
+}
+
+.org-sync-folder-scope__selected-list li > span {
+  overflow-wrap: anywhere;
+}
+
+.org-sync-folder-scope__remove,
+.org-sync-folder-scope__browse,
+.org-sync-folder-scope__apply,
+.org-sync-folder-scope__open {
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+.org-sync-folder-scope__browser {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid var(--base2);
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.org-sync-folder-scope__browser-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.org-sync-folder-scope__browser-header span {
+  overflow-wrap: anywhere;
+}
+
+.org-sync-folder-scope__folder-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.org-sync-folder-scope__folder-list input {
+  flex: 0 0 auto;
+}

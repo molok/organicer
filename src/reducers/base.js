@@ -56,6 +56,11 @@ const setShouldSyncOnBecomingVisibile = (state, action) =>
 const setShouldSyncAllOrgFiles = (state, action) =>
   state.set('shouldSyncAllOrgFiles', action.shouldSyncAllOrgFiles);
 
+const setOrgSyncFolderScope = (state, action) =>
+  state.update('orgSyncFolderScopes', Map(), (scopes) =>
+    scopes.set(action.scopeKey, fromJS(action.scope))
+  );
+
 const setSyncAllOrgFilesStatus = (state, action) =>
   state.set('syncAllOrgFilesStatus', fromJS(action.status));
 
@@ -248,6 +253,8 @@ export default (state = Map(), action) => {
       return setShouldSyncOnBecomingVisibile(state, action);
     case 'SET_SHOULD_SYNC_ALL_ORG_FILES':
       return setShouldSyncAllOrgFiles(state, action);
+    case 'SET_ORG_SYNC_FOLDER_SCOPE':
+      return setOrgSyncFolderScope(state, action);
     case 'SET_SYNC_ALL_ORG_FILES_STATUS':
       return setSyncAllOrgFilesStatus(state, action);
     case 'SET_SHOULD_SHOW_TITLE_IN_ORG_FILE':

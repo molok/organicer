@@ -30,6 +30,10 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - The file-browser navigation now uses an icon instead of a text label, leaving more room for the open Org file's title.
 *** Remove the Help shortcut from the top bar
     - The Help icon no longer takes up space beside the file and navigation controls.
+* [2026-12-30 Wed]
+** Added
+*** Limit all-file sync to selected folders
+    - Settings can include only selected folders or exclude selected folders from "Keep all Org files in sync". File Browser icons summarize automatic-sync coverage, offline cache availability, local edits, and sync attention.
 *** Avoid downloading unchanged Org files
     - When a sync backend provides a stable revision, organice checks it before downloading a cached Org file and reuses the local copy if it has not changed.
 ** Fixed

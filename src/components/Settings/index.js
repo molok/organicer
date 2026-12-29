@@ -16,6 +16,7 @@ import ExternalLink from '../UI/ExternalLink';
 import BinaryCacheSettings from './BinaryCacheSettings';
 import StorageDiagnostics from './StorageDiagnostics';
 import NotificationSettings from './NotificationSettings';
+import OrgSyncFolderScope from './OrgSyncFolderScope';
 
 import { isNativeApp } from '../../lib/native_app';
 import { themeNames } from '../../lib/color';
@@ -25,6 +26,12 @@ import {
   MIN_GITLAB_REQUESTS_PER_MINUTE,
   normalizeGitLabRequestsPerMinute,
 } from '../../util/gitlab_request_pacer';
+import {
+  getOrgSyncFolderScope,
+  getOrgSyncFolderScopeKey,
+  normalizeOrgSyncFolderScope,
+  orgSyncFolderScopeFingerprint,
+} from '../../util/org_sync_folder_scope';
 
 const Settings = ({
   fontSize,
@@ -35,6 +42,7 @@ const Settings = ({
   showDeadlineDisplay,
   shouldSyncOnBecomingVisibile,
   shouldSyncAllOrgFiles,
+  orgSyncFolderScopes,
   syncAllOrgFilesStatus,
   shouldShowTitleInOrgFile,
   shouldLogIntoDrawer,
@@ -123,6 +131,21 @@ const Settings = ({
       syncBackend.syncAllOrgFiles();
     } else {
       syncBackend.cancelSyncAllOrgFiles();
+    }
+  };
+
+  const folderScope = getOrgSyncFolderScope(orgSyncFolderScopes, syncBackendClient);
+  const handleOrgSyncFolderScopeApply = (scope) => {
+    const scopeKey = getOrgSyncFolderScopeKey(syncBackendClient);
+    if (!scopeKey) return;
+
+    const normalizedScope = normalizeOrgSyncFolderScope(scope, syncBackendClient.type);
+    const previousFingerprint = orgSyncFolderScopeFingerprint(folderScope, syncBackendClient.type);
+    const nextFingerprint = orgSyncFolderScopeFingerprint(normalizedScope, syncBackendClient.type);
+    base.setOrgSyncFolderScope(scopeKey, normalizedScope);
+
+    if (shouldSyncAllOrgFiles && previousFingerprint !== nextFingerprint) {
+      syncBackend.cancelSyncAllOrgFiles().then(() => syncBackend.syncAllOrgFiles());
     }
   };
 
@@ -293,6 +316,21 @@ const Settings = ({
             )}
         </div>
         <Switch isEnabled={shouldSyncAllOrgFiles} onToggle={handleShouldSyncAllOrgFilesChange} />
+      </div>
+
+      <div className="setting-container setting-container--vertical">
+        <div className="setting-label">
+          Folders for all-file sync
+          <div className="setting-label__description">
+            Limit background synchronization to selected folders, or exclude selected folders.
+          </div>
+        </div>
+        <OrgSyncFolderScope
+          key={getOrgSyncFolderScopeKey(syncBackendClient) || 'no-backend'}
+          client={syncBackendClient}
+          scope={folderScope}
+          onApply={handleOrgSyncFolderScopeApply}
+        />
       </div>
 
       {syncBackendClient && syncBackendClient.type === 'GitLab' && (
@@ -607,6 +645,7 @@ const mapStateToProps = (state) => {
     showDeadlineDisplay: state.base.get('showDeadlineDisplay'),
     shouldSyncOnBecomingVisibile: state.base.get('shouldSyncOnBecomingVisibile'),
     shouldSyncAllOrgFiles: state.base.get('shouldSyncAllOrgFiles') === true,
+    orgSyncFolderScopes: state.base.get('orgSyncFolderScopes'),
     syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
     syncBackendClient: state.syncBackend.get('client'),
     gitLabRequestsPerMinute: normalizeGitLabRequestsPerMinute(

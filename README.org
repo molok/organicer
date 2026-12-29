@@ -670,6 +670,16 @@ Clean cached copies of remotely deleted files are removed; dirty or
 currently open copies are retained and reported for attention.
 Checkpoints stay in this browser; the setting itself follows settings
 sync if =Store settings in sync backend= is enabled.
+Use =Folder scope= under the setting to sync all folders (the default),
+only selected folders, or everything except selected folders. Choosing a
+folder applies to its subfolders too. Scopes are saved separately for
+each backend. Changing the scope triggers a full scan of the new scope;
+cached files outside it are left untouched and are no longer kept current
+by this setting. Opening an individual file still works as usual.
+The File Browser shows a small status icon on each Org file: it indicates
+whether the file is covered by automatic sync, available offline, has
+local edits waiting to sync, or needs attention. Focus or hover the icon
+for its full description.
 While an all-file sync runs, a thin progress strip stays fixed at the
 top of the app without shifting the layout. The file count is shown in
 Settings, where the strip is indeterminate until organice knows which

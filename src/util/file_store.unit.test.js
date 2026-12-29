@@ -91,6 +91,18 @@ describe('file store', () => {
     expect(record.updatedAt).toBeTruthy();
   });
 
+  test('reads selected file records in one batch', async () => {
+    await fileStore.putFileRecord({ path: '/a.org', contents: '* A', isDirty: false });
+    await fileStore.putFileRecord({ path: '/b.org', contents: '* B', isDirty: true });
+
+    expect(await fileStore.getFileRecords(['/b.org', '/missing.org', '/a.org'])).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: '/a.org', isDirty: false }),
+        expect.objectContaining({ path: '/b.org', isDirty: true }),
+      ])
+    );
+  });
+
   test('stores binary Blobs in the cache store', async () => {
     const blob = new Blob(['image bytes'], { type: 'image/png' });
     await fileStore.putBinaryCacheRecord({ cacheKey: 'GitLab:project:/image.png', blob });

@@ -143,7 +143,7 @@ test('uses GitLab commit checkpoints and fetches only changed Org files', async 
   await page.goto('/sample');
   await sample.expand('Syncing');
   await expect(
-    page.getByText('To keep every remote Org file cached and current on this device')
+    page.getByText('To keep remote Org files cached and current on this device')
   ).toBeVisible();
   await expect(
     page.getByText('While this sync runs, a thin progress strip stays at the top of the app')

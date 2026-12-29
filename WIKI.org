@@ -844,6 +844,45 @@ backends continue to use their per-file revision strategy. Enabling this
 setting may cache the contents of every Org file in the backend; local edits
 are protected and surfaced separately from the remote checkpoint.
 
+*** adr-008-folder-scoped-all-org-sync
+:PROPERTIES:
+:CUSTOM_ID: adr-008-folder-scoped-all-org-sync
+:END:
+
+**** Keep all-Org-file synchronization limited to selected folders
+
+***** Status
+
+Accepted
+
+***** Context
+
+Repositories may contain Org files that should not be downloaded to every
+device. Users need a small scope control without introducing patterns or
+per-file rules.
+
+***** Decision
+
+Keep the existing all-folders behavior as the default. Add modes to include
+only selected folders or exclude selected folders, with each selection
+covering its full subtree. Persist the scope per backend namespace.
+
+Apply the scope during full directory traversal and to paths returned by
+GitLab commit comparison. Store a scope fingerprint in the GitLab checkpoint;
+changing the scope triggers a full reconciliation of the new scope. Delete
+stale cached files only inside the active scope and preserve all cached files
+outside it. The File Browser uses a compact per-file icon and accessible
+description to distinguish scope membership, offline availability, pending
+local edits, and sync attention.
+
+***** Consequences
+
+An include scope traverses only selected subtrees and the ancestor listings
+needed to reach them offline. An exclude scope skips the selected subtrees.
+Files outside the active scope remain on the device but are not refreshed or
+removed by the all-file sync. Changing the scope incurs one full scan of the
+new scope before GitLab can resume checkpoint-based incremental checks.
+
 
 * Building this documentation
   :PROPERTIES:

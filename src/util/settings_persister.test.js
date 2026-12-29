@@ -5,6 +5,7 @@ import {
   setEnableHeaderDragReordering,
   setEnableHeaderSwipeActions,
   setGitLabRequestsPerMinute,
+  setOrgSyncFolderScope,
   setSearchAllOrgFiles,
   setShouldSyncAllOrgFiles,
   setShouldLiveSync,
@@ -90,6 +91,24 @@ describe('Settings persister', () => {
     subscribeToChanges(store)();
 
     expect(readInitialState().base.get('shouldSyncAllOrgFiles')).toBe(true);
+  });
+
+  test('persists folder sync scope separately for each backend', () => {
+    store.dispatch(restoreBaseSettings({ shouldStoreSettingsInSyncBackend: false }));
+    store.dispatch(
+      setOrgSyncFolderScope('GitLab:project', {
+        mode: 'include',
+        folders: ['/notes'],
+      })
+    );
+    subscribeToChanges(store)();
+
+    expect(
+      readInitialState().base.getIn(['orgSyncFolderScopes', 'GitLab:project']).toJS()
+    ).toEqual({ mode: 'include', folders: ['/notes'] });
+    expect(
+      readInitialState().base.getIn(['orgSyncFolderScopes', 'WebDAV:https://example.test'])
+    ).toBeUndefined();
   });
 
   test('GitLab API request limit defaults to 90 and persists the configured value', () => {

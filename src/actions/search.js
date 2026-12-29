@@ -13,6 +13,11 @@ import {
   normalizeGlobalSearchRoot,
 } from '../util/global_search_scope';
 import {
+  isPathInOrgSyncFolderScope,
+  normalizeOrgSyncFolderScope,
+  shouldTraverseOrgSyncFolder,
+} from '../util/org_sync_folder_scope';
+import {
   parseFile,
   setDirty,
   setLastModifiedAt,
@@ -107,9 +112,10 @@ export const discoverOrgFiles = async (
   isCurrentRun = () => true,
   retryOptions = {},
   rootPath = '',
-  { saveListings = false } = {}
+  { saveListings = false, folderScope } = {}
 ) => {
   const searchRoot = normalizeGlobalSearchRoot(rootPath, client.type);
+  const normalizedFolderScope = normalizeOrgSyncFolderScope(folderScope, client.type);
   const directories = [searchRoot];
   const visitedDirectories = new Set();
   const filePaths = new Set();
@@ -148,8 +154,16 @@ export const discoverOrgFiles = async (
 
         if (isDirectory) {
           const normalizedPath = normalizeDirectoryPath(path);
-          if (!visitedDirectories.has(normalizedPath)) directories.push(normalizedPath);
-        } else if (/\.org$/i.test(path)) {
+          if (
+            shouldTraverseOrgSyncFolder(normalizedPath, normalizedFolderScope) &&
+            !visitedDirectories.has(normalizedPath)
+          ) {
+            directories.push(normalizedPath);
+          }
+        } else if (
+          /\.org$/i.test(path) &&
+          isPathInOrgSyncFolderScope(path, normalizedFolderScope)
+        ) {
           filePaths.add(path);
         }
       });

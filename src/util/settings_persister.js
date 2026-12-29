@@ -176,6 +176,12 @@ export const persistableFields = [
   },
   {
     category: 'base',
+    name: 'orgSyncFolderScopes',
+    type: 'json',
+    default: Map(),
+  },
+  {
+    category: 'base',
     name: 'shouldShowTitleInOrgFile',
     type: 'boolean',
   },

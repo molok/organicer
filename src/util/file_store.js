@@ -133,6 +133,26 @@ export const getFileRecord = async (path) => {
   return requestToPromise(transaction.objectStore(STORE_NAME).get(path));
 };
 
+export const getFileRecords = async (paths) => {
+  const database = await openFileStore();
+  if (!database || !paths || !paths.length) {
+    return [];
+  }
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE_NAME);
+  try {
+    const records = await Promise.all(
+      Array.from(new Set(paths), (path) => requestToPromise(store.get(path)))
+    );
+    await done;
+    return records.filter(Boolean);
+  } catch (error) {
+    done.catch(() => {});
+    throw error;
+  }
+};
+
 const putRecord = (record) =>
   withStore('readwrite', (store) => {
     store.put({ ...record, updatedAt: new Date().toISOString() });

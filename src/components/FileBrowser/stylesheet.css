@@ -19,9 +19,54 @@
 }
 
 .file-browser__file-list__element {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   border-top: 1px solid var(--base2);
   padding: 10px;
   font-family: Courier;
+}
+
+.file-browser__file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-browser__sync-status {
+  flex: 0 0 1em;
+  margin-left: auto;
+  color: var(--base0);
+  font-size: 14px;
+  line-height: 1;
+  text-align: center;
+}
+
+.file-browser__sync-status--ready {
+  color: var(--green);
+}
+
+.file-browser__sync-status--syncing,
+.file-browser__sync-status--included {
+  color: var(--blue);
+}
+
+.file-browser__sync-status--pending {
+  color: var(--orange);
+}
+
+.file-browser__sync-status--attention {
+  color: var(--red);
+}
+
+.file-browser__sync-status--local {
+  color: var(--base0);
+}
+
+.file-browser__sync-status--excluded {
+  color: var(--base1);
 }
 
 .file-browser__file-list__skeleton {
