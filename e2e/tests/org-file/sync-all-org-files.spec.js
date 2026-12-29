@@ -8,4 +8,10 @@ test('documents the all-Org-files sync setting in the tutorial', async ({ page, 
     page.getByText('To keep every remote Org file cached and current on this device')
   ).toBeVisible();
   await expect(page.getByText('This setting is off by default.', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText('Folder refreshes keep cached rows visible', { exact: false })
+  ).toBeVisible();
+  await expect(
+    page.getByText('global progress strip at the top, in cyan', { exact: false })
+  ).toBeVisible();
 });

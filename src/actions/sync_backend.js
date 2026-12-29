@@ -1,6 +1,11 @@
 import { ActionCreators } from 'redux-undo';
 
-import { setLoadingMessage, hideLoadingMessage, clearModalStack, setIsLoading } from './base';
+import {
+  hideLoadingMessage,
+  setDisappearingLoadingMessage,
+  clearModalStack,
+  setIsLoading,
+} from './base';
 import {
   clearOrgFileErrorMessage,
   parseFile,
@@ -109,6 +114,12 @@ export const setIsLoadingMoreDirectoryListing = (isLoadingMore) => ({
   isLoadingMore,
 });
 
+export const setIsLoadingDirectoryListing = (path, isLoading) => ({
+  type: 'SET_IS_LOADING_DIRECTORY_LISTING',
+  path,
+  isLoading,
+});
+
 const saveListing = (path, listing) =>
   putListingRecord({ path, listing: listing.toJS() }).catch((error) =>
     console.warn(`Could not save the listing of ${path}`, error)
@@ -128,6 +139,11 @@ export const isAuthenticationErrorForSyncBackend = (error, clientType) => {
 // be opened when they have a local copy or are loaded, folders when
 // their listing was saved.
 const showSavedListing = (path) => async (dispatch, getState) => {
+  if (getState().syncBackend.get('currentPath') !== path) {
+    dispatch(setCurrentFileBrowserDirectoryListing(null, false, null, path));
+  }
+  dispatch(setIsLoadingDirectoryListing(path, true));
+
   let record;
   let offlinePaths = { files: [], folders: [] };
   try {
@@ -135,6 +151,9 @@ const showSavedListing = (path) => async (dispatch, getState) => {
   } catch (error) {
     console.warn(`Could not read the saved listing of ${path}`, error);
   }
+  dispatch(setIsLoadingDirectoryListing(path, false));
+  if (getState().syncBackend.get('currentPath') !== path) return;
+
   const loadedPaths = getState().org.present.get('files').keySeq();
   const availablePaths = Set(offlinePaths.files).union(offlinePaths.folders).union(loadedPaths);
   dispatch(
@@ -148,6 +167,8 @@ const showSavedListing = (path) => async (dispatch, getState) => {
   );
 };
 
+const inFlightDirectoryListings = new window.Map();
+
 export const getDirectoryListing = (path) => (dispatch, getState) => {
   if (getState().base.get('online') === false) {
     return dispatch(showSavedListing(path));
@@ -158,20 +179,57 @@ export const getDirectoryListing = (path) => (dispatch, getState) => {
     return dispatch(showSavedListing(path));
   }
 
-  dispatch(setLoadingMessage('Getting listing...'));
+  const inFlightRequest = inFlightDirectoryListings.get(path);
+  if (inFlightRequest && inFlightRequest.client === client) {
+    dispatch(setIsLoadingDirectoryListing(path, true));
+    return inFlightRequest.promise;
+  }
 
-  return client
-    .getDirectoryListing(path)
+  const currentPath = getState().syncBackend.get('currentPath');
+  let receivedRemoteListing = false;
+  if (currentPath !== path) {
+    dispatch(setCurrentFileBrowserDirectoryListing(null, false, null, path));
+    getListingRecord(path)
+      .then((record) => {
+        if (
+          !record ||
+          receivedRemoteListing ||
+          getState().syncBackend.get('currentPath') !== path ||
+          getState().syncBackend.get('client') !== client
+        ) {
+          return;
+        }
+        dispatch(
+          setCurrentFileBrowserDirectoryListing(
+            List(record.listing.map((entry) => Map(entry))),
+            false,
+            null,
+            path
+          )
+        );
+      })
+      .catch((error) => console.warn(`Could not read the saved listing of ${path}`, error));
+  }
+
+  dispatch(setIsLoadingDirectoryListing(path, true));
+  let request;
+  request = Promise.resolve()
+    .then(() => client.getDirectoryListing(path))
     .then(({ listing, hasMore, additionalSyncBackendState }) => {
-      dispatch(
-        setCurrentFileBrowserDirectoryListing(listing, hasMore, additionalSyncBackendState, path)
-      );
-      dispatch(hideLoadingMessage());
+      receivedRemoteListing = true;
+      if (getState().syncBackend.get('client') !== client) return;
+      if (getState().syncBackend.get('currentPath') === path) {
+        dispatch(
+          setCurrentFileBrowserDirectoryListing(listing, hasMore, additionalSyncBackendState, path)
+        );
+      }
       saveListing(path, listing);
     })
     .catch((error) => {
-      dispatch(hideLoadingMessage());
-      const client = getState().syncBackend.get('client');
+      receivedRemoteListing = true;
+      const currentClient = getState().syncBackend.get('client');
+      if (currentClient !== client) return;
+
       const clientType = client && client.type;
       const status = (error && error.status) || 'unknown';
       const reauthorizationPending =
@@ -193,9 +251,25 @@ export const getDirectoryListing = (path) => (dispatch, getState) => {
           } directory listing for ${path} (HTTP ${status}):`,
           error
         );
-        return dispatch(showSavedListing(path));
+        if (getState().syncBackend.get('currentPath') === path) {
+          return dispatch(showSavedListing(path));
+        }
+      }
+    })
+    .finally(() => {
+      const latestRequest = inFlightDirectoryListings.get(path);
+      if (latestRequest && latestRequest.promise === request) {
+        dispatch(setIsLoadingDirectoryListing(path, false));
       }
     });
+
+  inFlightDirectoryListings.set(path, { client, promise: request });
+  return request.finally(() => {
+    const latestRequest = inFlightDirectoryListings.get(path);
+    if (latestRequest && latestRequest.promise === request) {
+      inFlightDirectoryListings.delete(path);
+    }
+  });
 };
 
 export const loadMoreDirectoryListing = () => (dispatch, getState) => {
@@ -253,7 +327,6 @@ export const downloadFile = (path) => (dispatch, getState) => {
     return inFlightFileDownloads.get(path);
   }
 
-  dispatch(setLoadingMessage('Downloading file ...'));
   dispatch(setIsLoading(true, path));
   dispatch(clearOrgFileErrorMessage(path));
 
@@ -265,7 +338,6 @@ export const downloadFile = (path) => (dispatch, getState) => {
         hasUnsyncedEdits(getState(), path) ||
         getState().org.present.hasIn(['files', path, 'headers'])
       ) {
-        dispatch(hideLoadingMessage());
         dispatch(setIsLoading(false, path));
         return dispatch(sync({ path }));
       }
@@ -280,7 +352,6 @@ export const downloadFile = (path) => (dispatch, getState) => {
         throw new Error('The sync backend returned no file contents.');
       }
 
-      dispatch(hideLoadingMessage());
       if (hasUnsyncedEdits(getState(), path)) {
         dispatch(setIsLoading(false, path));
         dispatch(sync({ path }));
@@ -303,7 +374,6 @@ export const downloadFile = (path) => (dispatch, getState) => {
       dispatch(ActionCreators.clearHistory());
     } catch (error) {
       console.error(`Downloading ${path} failed`, error);
-      dispatch(hideLoadingMessage());
       dispatch(setIsLoading(false, path));
       dispatch(reportFileError(path, 'load', error));
       dispatch(releaseNativeCaptureForFile(path));
@@ -326,46 +396,38 @@ function dirName(path) {
 }
 
 export const createFile = (path, content) => {
-  return (dispatch, getState) => {
-    dispatch(setLoadingMessage(`Creating file: ${path}`));
-    getState()
-      .syncBackend.get('client')
-      .createFile(path, content)
-      .then(() => {
-        dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
-        dispatch(hideLoadingMessage());
-        dispatch(getDirectoryListing(dirName(path)));
-      })
-      .catch((error) => {
-        console.error(`Creating ${path} failed`, error);
-        dispatch(hideLoadingMessage());
-        dispatch(setIsLoading(false, path));
-        dispatch(reportFileError(path, 'create', error));
-      });
+  return async (dispatch, getState) => {
+    try {
+      const client = getState().syncBackend.get('client');
+      if (!client) throw new Error('No sync backend is available to create this file.');
+      await client.createFile(path, content);
+      dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
+      dispatch(setDisappearingLoadingMessage('File created', 2000, 'success'));
+      dispatch(getDirectoryListing(dirName(path)));
+      return true;
+    } catch (error) {
+      console.error(`Creating ${path} failed`, error);
+      dispatch(reportFileError(path, 'create', error));
+      return false;
+    }
   };
 };
 
 export const createAttachmentFile = (path, file) => {
-  return (dispatch, getState) => {
-    dispatch(setLoadingMessage(`Uploading image: ${path}`));
+  return async (dispatch, getState) => {
     const client = getState().syncBackend.get('client');
 
     if (!client || typeof client.createAttachmentFile !== 'function') {
-      dispatch(hideLoadingMessage());
-      return Promise.resolve(null);
+      return null;
     }
 
-    return client
-      .createAttachmentFile(path, file)
-      .then((uploadedPath) => {
-        dispatch(hideLoadingMessage());
-        return uploadedPath;
-      })
-      .catch((error) => {
-        console.error(`Uploading image to ${path} failed`, error);
-        dispatch(hideLoadingMessage());
-        dispatch(reportFileError(path, 'create', error));
-        return null;
-      });
+    try {
+      const uploadedPath = await client.createAttachmentFile(path, file);
+      dispatch(setDisappearingLoadingMessage('Image uploaded', 2000, 'success'));
+      return uploadedPath;
+    } catch (error) {
+      console.error(`Uploading image to ${path} failed`, error);
+      return null;
+    }
   };
 };

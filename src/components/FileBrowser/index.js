@@ -15,9 +15,11 @@ import * as syncBackendActions from '../../actions/sync_backend';
 
 export const FileBrowserView = ({
   path,
+  currentPath,
   listing,
   hasMore,
   isLoadingMore,
+  isLoadingDirectoryListing,
   offline,
   isOnline,
   syncBackendType,
@@ -31,9 +33,17 @@ export const FileBrowserView = ({
     syncBackend.getDirectoryListing(path);
   }, [syncBackend, path, isOnline]);
 
+  const listingMatchesPath = currentPath === path;
+  const displayedListing = listingMatchesPath ? listing : null;
+  const displayedOffline = listingMatchesPath ? offline : null;
+  const isLoadingCurrentDirectory = isLoadingDirectoryListing && listingMatchesPath;
+  const shouldShowLoadingSkeleton =
+    !displayedListing && (isLoadingCurrentDirectory || !listingMatchesPath);
+
   // In a saved listing, only entries with a local copy (files) or a
   // saved listing (folders) can be opened.
-  const isAvailable = (file) => !offline || offline.get('availablePaths').has(file.get('path'));
+  const isAvailable = (file) =>
+    !displayedOffline || displayedOffline.get('availablePaths').has(file.get('path'));
 
   const handleLoadMoreClick = () => syncBackend.loadMoreDirectoryListing();
 
@@ -60,17 +70,31 @@ export const FileBrowserView = ({
 
       <ActionDrawer />
 
-      {offline && (
+      {displayedOffline && (
         <p className="file-browser__offline-notice">
-          {offline.get('savedAt')
+          {displayedOffline.get('savedAt')
             ? `Can't reach the sync service. Showing this folder as of ${formatDistanceToNow(
-                parseISO(offline.get('savedAt'))
+                parseISO(displayedOffline.get('savedAt'))
               )} ago.`
             : "Can't reach the sync service, and this folder hasn't been visited before."}
         </p>
       )}
 
-      <ul className="file-browser__file-list">
+      <ul
+        className="file-browser__file-list"
+        aria-busy={isLoadingCurrentDirectory || !listingMatchesPath}
+        data-testid="file-browser-list"
+      >
+        {shouldShowLoadingSkeleton &&
+          Array.from({ length: 4 }, (_, index) => (
+            <li
+              className="file-browser__file-list__skeleton"
+              aria-hidden="true"
+              key={`loading-${index}`}
+            >
+              <span />
+            </li>
+          ))}
         {!isTopLevelDirectory && (
           <Link to={`/files${getParentDirectoryPath()}`}>
             <li className="file-browser__file-list__element">
@@ -79,7 +103,7 @@ export const FileBrowserView = ({
           </Link>
         )}
 
-        {(listing || []).map((file) => {
+        {(displayedListing || []).map((file) => {
           const isDirectory = file.get('isDirectory');
           const isBackupFile = file.get('name').endsWith('.organice-bak');
           const isOrgFile = file.get('name').endsWith('.org');
@@ -148,11 +172,16 @@ const mapStateToProps = (state) => {
   const currentFileBrowserDirectoryListing = state.syncBackend.get(
     'currentFileBrowserDirectoryListing'
   );
+  const currentPath = state.syncBackend.get('currentPath');
   return {
     offline:
       !!currentFileBrowserDirectoryListing && currentFileBrowserDirectoryListing.get('offline'),
     isOnline: state.base.get('online'),
     syncBackendType: state.syncBackend.get('client').type,
+    currentPath,
+    isLoadingDirectoryListing:
+      !!state.syncBackend.get('loadingDirectoryPaths') &&
+      state.syncBackend.get('loadingDirectoryPaths').includes(currentPath),
     listing: !!currentFileBrowserDirectoryListing
       ? currentFileBrowserDirectoryListing.get('listing')
       : null,

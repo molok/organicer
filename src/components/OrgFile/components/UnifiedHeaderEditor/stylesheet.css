@@ -46,10 +46,7 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .todo-container--single-row .todo-container__next-set-button:hover {
@@ -214,4 +211,10 @@
 
 .capture-header-bar__capture-btn:hover {
   background: var(--green-dark, #2d5f3f);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-editor__insert-image-confirm .fa-spin {
+    animation: none;
+  }
 }

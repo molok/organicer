@@ -13,7 +13,8 @@ const warnAboutFailedLocalSave = (store, path) => {
   store.dispatch(
     setDisappearingLoadingMessage(
       `Could not store changes to ${path} locally. Sync before closing organice.`,
-      5000
+      null,
+      'error'
     )
   );
 };

@@ -2,9 +2,26 @@ import { Map, List, fromJS } from 'immutable';
 
 import { applyCategorySettingsFromConfig } from '../util/settings_persister';
 
-const setLoadingMessage = (state, action) => state.set('loadingMessage', action.loadingMessage);
+const setToastMessage = (state, action) =>
+  state
+    .set('loadingMessage', action.loadingMessage)
+    .set('loadingMessageType', action.loadingMessageType || 'info')
+    .set('loadingMessageId', action.loadingMessageId || null);
 
-const hideLoadingMessage = (state) => state.set('loadingMessage', null);
+const hideLoadingMessage = (state, action) => {
+  if (
+    action.loadingMessageId !== null &&
+    action.loadingMessageId !== undefined &&
+    state.get('loadingMessageId') !== action.loadingMessageId
+  ) {
+    return state;
+  }
+
+  return state
+    .set('loadingMessage', null)
+    .set('loadingMessageType', null)
+    .set('loadingMessageId', null);
+};
 
 const setFontSize = (state, action) => state.set('fontSize', action.newFontSize);
 
@@ -191,8 +208,8 @@ const setTheme = (state, action) => {
  */
 export default (state = Map(), action) => {
   switch (action.type) {
-    case 'SET_LOADING_MESSAGE':
-      return setLoadingMessage(state, action);
+    case 'SET_TOAST_MESSAGE':
+      return setToastMessage(state, action);
     case 'HIDE_LOADING_MESSAGE':
       return hideLoadingMessage(state, action);
     case 'SET_FONT_SIZE':

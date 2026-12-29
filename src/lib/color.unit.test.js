@@ -20,4 +20,10 @@ describe('theme colors', () => {
       getThemeColors('One', 'Dark')['--blue']
     );
   });
+
+  test('uses a cyan activity color in One Dark instead of its orange cyan mapping', () => {
+    expect(getThemeColors('One Dark (Organice)', 'Dark')['--activity-progress-color']).toBe(
+      '#56B6C2'
+    );
+  });
 });

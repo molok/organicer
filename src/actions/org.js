@@ -1,14 +1,7 @@
 import { ActionCreators, ActionTypes } from 'redux-undo';
 import { Map } from 'immutable';
 import { debounce } from 'lodash';
-import {
-  setLoadingMessage,
-  hideLoadingMessage,
-  setIsLoading,
-  setDisappearingLoadingMessage,
-  activatePopup,
-  closePopup,
-} from './base';
+import { setIsLoading, setDisappearingLoadingMessage, activatePopup, closePopup } from './base';
 import { exportOrg } from '../lib/export_org';
 import substituteTemplateVariables from '../lib/capture_template_substitution';
 import { headerWithPath, STATIC_FILE_PREFIX } from '../lib/org_utils';
@@ -176,18 +169,10 @@ const doSync = ({
     return;
   }
 
-  if (!shouldSuppressMessages) {
-    dispatch(setLoadingMessage(`Syncing ...`));
-  }
   dispatch(setIsLoading(true, path));
   dispatch(clearOrgFileErrorMessage(path));
 
   const announceNothingToSync = () => {
-    if (!shouldSuppressMessages) {
-      dispatch(setDisappearingLoadingMessage('Nothing to sync', 2000));
-    } else {
-      setTimeout(() => dispatch(hideLoadingMessage()), 2000);
-    }
     dispatch(setIsLoading(false, path));
   };
 
@@ -214,9 +199,7 @@ const doSync = ({
         }
 
         if (!shouldSuppressMessages) {
-          dispatch(setDisappearingLoadingMessage(successMessage, 2000));
-        } else {
-          setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+          dispatch(setDisappearingLoadingMessage(successMessage, 2000, 'success'));
         }
         dispatch(setIsLoading(false, path));
         dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
@@ -244,11 +227,9 @@ const doSync = ({
         }
       })
       .catch((error) => {
-        const err = `There was an error pushing the file ${path}: ${error.toString()}`;
-        console.error(err);
-        dispatch(setDisappearingLoadingMessage(err, 5000));
-        dispatch(hideLoadingMessage());
+        console.error(`There was an error pushing the file ${path}: ${error.toString()}`);
         dispatch(setIsLoading(false, path));
+        dispatch(reportFileError(path, 'push', error));
         // Re-enqueue the file to be synchronized again.
         dispatch(sync({ path }));
       });
@@ -276,15 +257,12 @@ const doSync = ({
     dispatch(setDirty(false, path));
     dispatch(setLastSyncAt(addSeconds(new Date(), 5), path));
     if (!shouldSuppressMessages) {
-      dispatch(setDisappearingLoadingMessage(`Latest version pulled: ${path}`, 2000));
-    } else {
-      setTimeout(() => dispatch(hideLoadingMessage()), 2000);
+      dispatch(setDisappearingLoadingMessage(`Latest version pulled: ${path}`, 2000, 'success'));
     }
     dispatch(setIsLoading(false, path));
   };
 
   const showSyncConflict = (lastServerModifiedAt, lastSyncAt) => {
-    dispatch(hideLoadingMessage());
     dispatch(setIsLoading(false, path));
     dispatch(activatePopup('sync-confirmation', { lastServerModifiedAt, lastSyncAt, path }));
   };
@@ -397,7 +375,6 @@ const doSync = ({
     })
     .catch((error) => {
       console.error(`Syncing ${path} failed`, error);
-      dispatch(hideLoadingMessage());
       dispatch(setIsLoading(false, path));
       dispatch(reportFileError(path, 'load', error));
     });
@@ -857,7 +834,8 @@ export const releaseNativeCaptureForFile = (path) => (dispatch, getState) => {
         pendingCapture.get('captureContent'),
         `${path} could not be loaded. Check the connection and the target file of the "${templateName}" template.`
       ),
-      8000
+      null,
+      'error'
     )
   );
 };
@@ -886,7 +864,8 @@ export const insertPendingCapture = () => (dispatch, getState) => {
           `Capture failed: "${templateName}" template not found or not available in this file`,
           `the "${templateName}" capture template is missing or not available in ${path}.`
         ),
-        8000
+        null,
+        'error'
       )
     );
     return;
@@ -904,7 +883,8 @@ export const insertPendingCapture = () => (dispatch, getState) => {
           `Capture failed: "${template.get('description')}" header path invalid in ${targetPath}`,
           `the header path of the "${templateName}" capture template does not exist in ${targetPath}. Fix the template.`
         ),
-        8000
+        null,
+        'error'
       )
     );
     return;
@@ -1099,11 +1079,13 @@ export const reportFileError = (path, verb, error) => (dispatch, getState) => {
   const org = getState().org.present;
   if (org.hasIn(['files', path, 'headers'])) {
     const loadedVerb = verb === 'load' ? 'sync' : verb;
-    dispatch(setDisappearingLoadingMessage(fileErrorMessage(loadedVerb, path, error), 5000));
+    dispatch(
+      setDisappearingLoadingMessage(fileErrorMessage(loadedVerb, path, error), null, 'error')
+    );
   } else if (path === org.get('path')) {
     dispatch(setOrgFileErrorMessage(fileErrorMessage(verb, path, error), path));
   } else {
-    dispatch(setDisappearingLoadingMessage(fileErrorMessage(verb, path, error), 5000));
+    dispatch(setDisappearingLoadingMessage(fileErrorMessage(verb, path, error), null, 'error'));
   }
 };
 

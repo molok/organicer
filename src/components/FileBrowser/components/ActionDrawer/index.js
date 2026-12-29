@@ -1,7 +1,7 @@
 // INFO: There's an <ActionDrawer> component within the <OrgFile>
 // component, as well.
 
-import React, { Fragment } from 'react';
+import React, { Fragment, useState } from 'react';
 import { connect } from 'react-redux';
 import { bindActionCreators } from 'redux';
 import _ from 'lodash';
@@ -18,7 +18,9 @@ const ensureCompleteFilename = (fileName) => {
 };
 
 const ActionDrawer = ({ org, files, syncBackend, path }) => {
-  const handleAddNewOrgFileClick = () => {
+  const [isCreating, setIsCreating] = useState(false);
+
+  const handleAddNewOrgFileClick = async () => {
     const content = '* First header\nExtend the file from here.';
     let fileName = prompt('New filename:');
 
@@ -30,8 +32,14 @@ const ActionDrawer = ({ org, files, syncBackend, path }) => {
     if (_.includes(files, newPath)) {
       alert('File already exists. Aborting.');
     } else {
-      syncBackend.createFile(newPath, content);
-      org.addNewFile(newPath, content);
+      setIsCreating(true);
+      try {
+        if (await syncBackend.createFile(newPath, content)) {
+          org.addNewFile(newPath, content);
+        }
+      } finally {
+        setIsCreating(false);
+      }
     }
   };
 
@@ -54,7 +62,9 @@ const ActionDrawer = ({ org, files, syncBackend, path }) => {
           >
             <ActionButton
               iconName="plus"
-              isDisabled={false}
+              subIconName={isCreating ? 'spinner' : null}
+              shouldSpinSubIcon={isCreating}
+              isDisabled={isCreating}
               onClick={handleAddNewOrgFileClick}
               style={mainButtonStyle}
               tooltip="Add new Org file"

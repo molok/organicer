@@ -5,13 +5,18 @@ import { cancelAllNotifications, requestNotificationPermission } from '../lib/na
 import changelogContent from 'bundle-text:../../changelog.org';
 import sampleContent from 'bundle-text:../../sample.org';
 
-export const setLoadingMessage = (loadingMessage) => ({
-  type: 'SET_LOADING_MESSAGE',
-  loadingMessage,
+let loadingMessageId = 0;
+
+export const setToastMessage = (message, messageType = 'info') => ({
+  type: 'SET_TOAST_MESSAGE',
+  loadingMessage: message,
+  loadingMessageType: messageType,
+  loadingMessageId: ++loadingMessageId,
 });
 
-export const hideLoadingMessage = () => ({
+export const hideLoadingMessage = (messageId = null) => ({
   type: 'HIDE_LOADING_MESSAGE',
+  loadingMessageId: messageId,
 });
 
 export const setIsLoading = (isLoading, path) => ({
@@ -25,9 +30,13 @@ export const setIsOnline = (online) => ({
   online,
 });
 
-export const setDisappearingLoadingMessage = (loadingMessage, delay) => (dispatch) => {
-  dispatch(setLoadingMessage(loadingMessage));
-  setTimeout(() => dispatch(hideLoadingMessage()), delay);
+export const setDisappearingLoadingMessage = (loadingMessage, delay, messageType = 'info') => (
+  dispatch
+) => {
+  const action = dispatch(setToastMessage(loadingMessage, messageType));
+  if (delay !== null && delay !== undefined) {
+    setTimeout(() => dispatch(hideLoadingMessage(action.loadingMessageId)), delay);
+  }
 };
 
 export const setLastViewedFile = (lastViewedPath) => ({

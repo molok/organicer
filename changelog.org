@@ -18,6 +18,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
 ** Changed
 *** Show sync progress and file modification dates
     - A thin global strip shows all-file sync activity without shifting the page; Settings shows the file count. Org file headers now show the backend modification date, or the local edit date while changes are unsynchronized.
+*** Keep operation feedback contextual
+    - Folder loads now use inline placeholders; slow file and folder requests reuse the global progress strip in cyan, while all-file sync remains blue. Successful actions use a compact bottom toast, while other errors stay visible until dismissed. A sync with nothing to do stays silent.
 *** Format file modification timestamps consistently
     - The date and time in an Org file header now use a numeric year-month-day format and a 24-hour clock.
 *** Center the current folder name in the File Browser header

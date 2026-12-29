@@ -1,10 +1,13 @@
 import React from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { fromJS } from 'immutable';
 
 import SyncProgressIndicator from './';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
 
 test('shows a determinate global strip while Org files are being indexed', () => {
   const { getByRole, getByTestId } = render(
@@ -18,6 +21,9 @@ test('shows a determinate global strip while Org files are being indexed', () =>
   expect(getByTestId('global-sync-progress').className).toContain(
     'sync-progress-indicator--determinate'
   );
+  expect(getByTestId('global-sync-progress').className).not.toContain(
+    'sync-progress-indicator--activity'
+  );
 });
 
 test('uses an indeterminate strip before the file count is known', () => {
@@ -27,6 +33,34 @@ test('uses an indeterminate strip before the file count is known', () => {
 
   expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBeNull();
   expect(getByRole('progressbar').className).not.toContain('sync-progress-indicator--determinate');
+});
+
+test('hides brief activity and completes the bar after longer activity', () => {
+  jest.useFakeTimers();
+  const { getByRole, getByTestId, queryByTestId, rerender } = render(<SyncProgressIndicator />);
+
+  rerender(<SyncProgressIndicator isLoadingActivity />);
+  act(() => jest.advanceTimersByTime(999));
+  expect(queryByTestId('activity-progress')).toBeNull();
+  rerender(<SyncProgressIndicator />);
+  act(() => jest.advanceTimersByTime(200));
+  expect(queryByTestId('activity-progress')).toBeNull();
+
+  rerender(<SyncProgressIndicator isLoadingActivity />);
+  act(() => jest.advanceTimersByTime(1000));
+  const progress = getByTestId('activity-progress');
+  expect(getByRole('progressbar').getAttribute('aria-label')).toBe(
+    'Loading or syncing files and folders'
+  );
+  expect(progress.className).toContain('sync-progress-indicator--activity');
+  expect(progress.getAttribute('aria-valuenow')).toBeNull();
+
+  rerender(<SyncProgressIndicator />);
+  expect(getByTestId('activity-progress').className).toContain(
+    'sync-progress-indicator--finishing'
+  );
+  act(() => jest.advanceTimersByTime(200));
+  expect(queryByTestId('activity-progress')).toBeNull();
 });
 
 test('hides the strip when no all-file sync is running', () => {

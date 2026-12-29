@@ -153,6 +153,7 @@ describe('org actions', () => {
       });
       expect(client.getFileContentsAndMetadata).not.toHaveBeenCalled();
       expect(store.getState().base.get('isLoading').includes(path)).toBe(false);
+      expect(store.getState().base.get('loadingMessage')).toBeFalsy();
     });
 
     it('pushes dirty edits without downloading when the remote revision is unchanged', async () => {

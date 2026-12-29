@@ -20,10 +20,18 @@
   transform-origin: left center;
 }
 
-.sync-progress-indicator:not(.sync-progress-indicator--determinate)
-  .sync-progress-indicator__bar {
+.sync-progress-indicator--activity .sync-progress-indicator__bar {
+  background-color: var(--activity-progress-color);
+}
+
+.sync-progress-indicator:not(.sync-progress-indicator--determinate) .sync-progress-indicator__bar {
   width: 36%;
   animation: sync-progress-indeterminate 1.2s ease-in-out infinite;
+}
+
+.sync-progress-indicator.sync-progress-indicator--finishing .sync-progress-indicator__bar {
+  width: 100%;
+  animation: sync-progress-finish 200ms ease-out forwards;
 }
 
 .sync-progress-indicator--determinate .sync-progress-indicator__bar {
@@ -40,6 +48,16 @@
   }
 }
 
+@keyframes sync-progress-finish {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-progress-indicator:not(.sync-progress-indicator--determinate)
     .sync-progress-indicator__bar {
@@ -49,5 +67,10 @@
 
   .sync-progress-indicator--determinate .sync-progress-indicator__bar {
     transition: none;
+  }
+
+  .sync-progress-indicator.sync-progress-indicator--finishing .sync-progress-indicator__bar {
+    animation: none;
+    transform: scaleX(1);
   }
 }

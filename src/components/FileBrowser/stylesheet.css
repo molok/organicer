@@ -24,6 +24,29 @@
   font-family: Courier;
 }
 
+.file-browser__file-list__skeleton {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 10px;
+  border-top: 1px solid var(--base2);
+  list-style: none;
+}
+
+.file-browser__file-list__skeleton span {
+  display: block;
+  width: min(42%, 15rem);
+  height: 12px;
+  margin-left: 16px;
+  border-radius: 6px;
+  background: var(--base2);
+  animation: file-browser-skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.file-browser__file-list__skeleton:nth-child(even) span {
+  width: min(58%, 20rem);
+}
+
 .file-browser__file-list__element:last-of-type {
   border-bottom: 1px solid var(--base2);
 }
@@ -64,4 +87,16 @@
 
 .file-browser__file-list__element--unavailable .file-browser__file-list__icon {
   color: var(--base1);
+}
+
+@keyframes file-browser-skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-browser__file-list__skeleton span {
+    animation: none;
+  }
 }

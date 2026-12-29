@@ -176,7 +176,8 @@ export default class App extends PureComponent {
             this.store.dispatch(
               setDisappearingLoadingMessage(
                 'This browser does not let organice keep local copies of your files. Changes that are not synced are lost when organice is closed.',
-                8000
+                8000,
+                'warning'
               )
             );
           }
@@ -189,7 +190,8 @@ export default class App extends PureComponent {
         this.store.dispatch(
           setDisappearingLoadingMessage(
             `You need to sign in before you can use capture templates`,
-            5000
+            5000,
+            'warning'
           )
         );
       }

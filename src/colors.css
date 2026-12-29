@@ -54,6 +54,7 @@
   --violet: #6c71c4;
   --blue: #268bd2;
   --cyan: #2aa198;
+  --activity-progress-color: var(--cyan);
   --green: #859900;
   --green-soft: rgba(133, 153, 0, 0.28);
   --heading1: var(--blue);

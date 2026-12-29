@@ -70,6 +70,7 @@ export default class ActionButton extends PureComponent {
         onClick={this.handleClick}
         style={style}
         title={tooltip}
+        aria-busy={shouldSpinSubIcon || undefined}
         ref={onRef}
         data-testid={dataTestId}
       >

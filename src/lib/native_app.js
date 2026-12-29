@@ -118,7 +118,7 @@ export const listenForPendingCaptures = (store) => {
         }
         // After the last insert, so that its messages do not hide the failure right away.
         await noPendingCapture(store);
-        if (failure) store.dispatch(setDisappearingLoadingMessage(failure, 8000));
+        if (failure) store.dispatch(setDisappearingLoadingMessage(failure, null, 'error'));
       } while (isRerunRequested);
     } catch (error) {
       console.error('Capturing from Siri failed', error);

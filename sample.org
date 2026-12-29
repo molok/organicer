@@ -588,6 +588,8 @@ To keep every remote Org file cached and current on this device, sign in and ena
 
 While this sync runs, a thin progress strip stays at the top of the app without moving the page. The file count is shown in Settings; the strip stays indeterminate until organice knows how many files it needs to process. An open file shows its remote modification date, or the local edit date while it has unsynchronized changes. If loading a file fails, organice shows an error and a retry button.
 
+Folder refreshes keep cached rows visible; a first visit shows placeholders in the list. Slow file and folder requests reuse the thin global progress strip at the top, in cyan, while all-file sync stays blue. The strip does not move the page. Successful actions use a brief toast above the action bar; errors stay visible until dismissed. A sync with nothing to do is silent.
+
 ** Backups
 The first time you push changes from organice back up to your chosen sync service, organice will make a backup of the original file first. It'll be named {your-file-name}.organice-bak. Dropbox keeps a full version history of your files for you, but this is an additional precaution in case something goes wrong pushing the file back up.
 

@@ -1,6 +1,7 @@
-import { Map } from 'immutable';
+import { Map, Set } from 'immutable';
 
-const signOut = (state) => state.set('isAuthenticated', false).set('client', null);
+const signOut = (state) =>
+  state.set('isAuthenticated', false).set('client', null).set('loadingDirectoryPaths', Set());
 
 const setCurrentFileBrowserDirectoryListing = (state, action) =>
   state
@@ -22,6 +23,11 @@ const setIsLoadingMoreDirectoryListing = (state, action) =>
     )
     .setIn(['currentFileBrowserDirectoryListing', 'isLoadingMore'], action.isLoadingMore);
 
+const setIsLoadingDirectoryListing = (state, action) =>
+  state.update('loadingDirectoryPaths', (paths = Set()) =>
+    action.isLoading ? paths.add(action.path) : paths.delete(action.path)
+  );
+
 export default (state = Map(), action) => {
   switch (action.type) {
     case 'SIGN_OUT':
@@ -30,6 +36,8 @@ export default (state = Map(), action) => {
       return setCurrentFileBrowserDirectoryListing(state, action);
     case 'SET_IS_LOADING_MORE_DIRECTORY_LISTING':
       return setIsLoadingMoreDirectoryListing(state, action);
+    case 'SET_IS_LOADING_DIRECTORY_LISTING':
+      return setIsLoadingDirectoryListing(state, action);
     default:
       return state;
   }

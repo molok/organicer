@@ -403,6 +403,8 @@ export const getThemeColors = (theme, colorScheme) => {
   return {
     ...colors,
     ...headingVariables,
+    '--activity-progress-color':
+      theme === 'One Dark (Organice)' && colorScheme === 'Dark' ? '#56B6C2' : colors['--cyan'],
     '--checkbox-border': colors['--checkbox-border'] || colors['--base01'] || colors['--base03'],
     '--checkbox-tick': colors['--checkbox-tick'] || colors['--base03'],
   };

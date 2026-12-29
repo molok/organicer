@@ -14,7 +14,7 @@ import { changelogHash, STATIC_FILE_PREFIX } from '../../lib/org_utils';
 import PrivacyPolicy from '../PrivacyPolicy';
 import HeaderBar from '../HeaderBar';
 import FileBrowser from '../FileBrowser';
-import LoadingIndicator from '../LoadingIndicator';
+import Toast from '../Toast';
 import OrgFile from '../OrgFile';
 import Settings from '../Settings';
 import KeyboardShortcutsEditor from '../KeyboardShortcutsEditor';
@@ -167,9 +167,17 @@ class Entry extends PureComponent {
 
     return (
       <div className={className}>
-        <SyncProgressIndicator status={syncAllOrgFilesStatus} />
+        <SyncProgressIndicator
+          status={syncAllOrgFilesStatus}
+          isLoadingActivity={this.props.isLoadingActivity}
+        />
         <HeaderBar />
-        <LoadingIndicator message={loadingMessage} />
+        <Toast
+          message={loadingMessage}
+          messageType={this.props.loadingMessageType}
+          messageId={this.props.loadingMessageId}
+          onDismiss={this.props.base.hideLoadingMessage}
+        />
 
         {isAuthenticated &&
           ([
@@ -223,12 +231,17 @@ const mapStateToProps = (state) => {
   const filesToLoad = filesToLoadOnStartup.filter((path) => !fileIsLoaded(path));
   const filesToSync = filesToLoadOnStartup.filter((path) => fileIsLoaded(path));
   const hasDirtyFiles = !!files.find((file) => file.get('isDirty'));
+  const isLoadingActivity =
+    state.base.get('isLoading', Set()).size > 0 ||
+    state.syncBackend.get('loadingDirectoryPaths', Set()).size > 0;
   return {
     path,
     filesToLoad,
     filesToSync,
     defaultFilePath,
     loadingMessage: state.base.get('loadingMessage'),
+    loadingMessageType: state.base.get('loadingMessageType'),
+    loadingMessageId: state.base.get('loadingMessageId'),
     isAuthenticated: state.syncBackend.get('isAuthenticated'),
     fontSize: state.base.get('fontSize'),
     lastSeenChangelogHash: state.base.get('lastSeenChangelogHash'),
@@ -239,6 +252,7 @@ const mapStateToProps = (state) => {
     theme: state.base.get('theme'),
     visualStyle: state.base.get('visualStyle') || 'Modern',
     syncAllOrgFilesStatus: state.base.get('syncAllOrgFilesStatus'),
+    isLoadingActivity,
     osColorSchemeChangeCount: state.base.get('osColorSchemeChangeCount'),
   };
 };

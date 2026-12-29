@@ -223,8 +223,10 @@ export default class ImageAttachmentEditor extends PureComponent {
                     className="header-editor__insert-image-confirm"
                     data-testid="insert-image-confirm"
                     disabled={isUploading}
+                    aria-busy={isUploading}
                     onClick={this.handleInsert}
                   >
+                    {isUploading && <i className="fas fa-spinner fa-spin" aria-hidden="true" />}
                     {isUploading ? 'Uploading...' : 'Insert image'}
                   </button>
                   <button

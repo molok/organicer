@@ -677,6 +677,7 @@ files it needs to process. When an Org file is open, its header shows
 the backend's last-modified date, or the local edit date while the file
 has unsynchronized changes. A failed file load is shown explicitly with
 an option to retry.
+Folder refreshes keep cached rows visible and show placeholders on a first visit. Slow file and folder requests reuse the thin global progress strip at the top, in cyan; all-file sync remains blue. Neither indicator shifts the layout. Successful actions show a brief toast above the action bar, other errors stay visible until dismissed, and a sync with nothing to do is silent.
 
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-sync-all-org-files.png]]
 

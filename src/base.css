@@ -16,8 +16,7 @@
 
   .App:not(.landing-page),
   .App:not(.landing-page) .action-drawer-container,
-  .App:not(.landing-page) .drawer-inner-container,
-  .App:not(.landing-page) .loading-indicator {
+  .App:not(.landing-page) .drawer-inner-container {
     max-width: 60em;
     margin-left: auto;
     margin-right: auto;
@@ -211,9 +210,7 @@ body,
   position: relative;
 }
 
-.App.app--modern:not(.landing-page)
-  .action-drawer__btn--sync
-  .action-drawer__btn__sub-icon {
+.App.app--modern:not(.landing-page) .action-drawer__btn--sync .action-drawer__btn__sub-icon {
   top: 50%;
   right: auto;
   bottom: auto;

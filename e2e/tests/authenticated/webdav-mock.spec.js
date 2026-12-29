@@ -249,6 +249,7 @@ test.describe('WebDAV Mock Tests', () => {
     await bodyLinkText.fill('Body diagram');
     await page.getByTestId('insert-image-confirm').click();
 
+    await expect(page.getByTestId('app-toast')).toContainText('Image uploaded');
     await expect(description).toHaveValue(
       'Body text\n[[file:photo%20test%20(2).svg][Body diagram]]'
     );
@@ -357,8 +358,28 @@ test.describe('WebDAV Mock Tests', () => {
   });
 
   test.describe('File Operations', () => {
-    test('centers the current folder name independently from the back button', async ({ page }) => {
+    test('uses the global progress bar without moving file or folder titles', async ({ page }) => {
       webdavMock.addMockFile('/notes/greetings/greetings.org', '* Inside\n');
+      let releaseDirectoryResponse;
+      const directoryResponse = new Promise((resolve) => {
+        releaseDirectoryResponse = resolve;
+      });
+      await page.route('**/webdav/notes/greetings**', async (route) => {
+        if (route.request().method() === 'PROPFIND') {
+          await directoryResponse;
+        }
+        await route.fallback();
+      });
+      let releaseFileResponse;
+      const fileResponse = new Promise((resolve) => {
+        releaseFileResponse = resolve;
+      });
+      await page.route('**/webdav/notes/greetings/greetings.org', async (route) => {
+        if (route.request().method() === 'GET') {
+          await fileResponse;
+        }
+        await route.fallback();
+      });
       await signInViaLocalStorage(page);
       await page.evaluate(() => localStorage.setItem('shouldShowTitleInOrgFile', 'true'));
       await page.reload({ waitUntil: 'load' });
@@ -367,6 +388,21 @@ test.describe('WebDAV Mock Tests', () => {
       const directoryName = page.getByTestId('header-current-directory');
       const backButton = page.getByTestId('header-file-browser-back');
       await expect(directoryName).toHaveText('greetings');
+      const activityProgress = page.getByTestId('activity-progress');
+      await expect(activityProgress).toBeVisible();
+      await expect(activityProgress).toHaveCSS('position', 'fixed');
+      await expect(activityProgress).toHaveCSS('height', '2px');
+      await expect(directoryName.locator('.header-bar__title-text')).toHaveText('greetings');
+      await expect(page.getByTestId('header-directory-loading')).toHaveCount(0);
+      releaseDirectoryResponse();
+      await expect(activityProgress).toHaveClass(/sync-progress-indicator--finishing/);
+      const finishingBar = activityProgress.locator('.sync-progress-indicator__bar');
+      await expect(finishingBar).toHaveCSS('animation-name', 'sync-progress-finish');
+      const [trackWidth, barWidth] = await Promise.all([
+        activityProgress.evaluate((element) => getComputedStyle(element).width),
+        finishingBar.evaluate((element) => getComputedStyle(element).width),
+      ]);
+      expect(barWidth).toBe(trackWidth);
       await expect(backButton).toHaveAttribute('aria-label', 'Back');
       await expect(backButton).not.toContainText('notes');
 
@@ -387,10 +423,30 @@ test.describe('WebDAV Mock Tests', () => {
         await getTitleLineHeightRatio(directoryName.locator('.header-bar__title-text'))
       ).toBeGreaterThanOrEqual(1.29);
 
+      await expect(activityProgress).toHaveCount(0);
       await page.goto('/file/notes/greetings/greetings.org');
       const orgFileTitle = page.locator('.header-bar__title-text');
       await expect(orgFileTitle).toHaveText('greetings');
+      await expect(activityProgress).toBeVisible();
+      await expect(page.getByTestId('header-file-loading')).toHaveCount(0);
+      releaseFileResponse();
       expect(await getTitleLineHeightRatio(orgFileTitle)).toBeGreaterThanOrEqual(1.29);
+    });
+
+    test('shows action feedback in a small bottom toast', async ({ page }) => {
+      await signInViaLocalStorage(page);
+      await expect(page.getByTestId('app-toast')).toHaveCount(0);
+
+      await page.evaluate(() => {
+        window.prompt = () => 'created';
+      });
+      await page.getByTitle('Add new Org file').click();
+
+      const toast = page.getByTestId('app-toast');
+      await expect(toast).toContainText('File created');
+      await expect(toast).toHaveCSS('position', 'fixed');
+      await expect(toast).toHaveCSS('bottom', '84px');
+      await expect(page.getByText('created.org')).toBeVisible();
     });
 
     test('3. should display file listing', async ({ page }) => {

@@ -1,0 +1,72 @@
+@import '../../colors.css';
+
+.status-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 1003;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(32rem, calc(100vw - 28px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-left: 4px solid var(--blue);
+  border-radius: 7px;
+  background-color: var(--base2);
+  transform: translate(-50%, 8px);
+  box-shadow: 0 3px 16px var(--base0-soft);
+  color: var(--base03);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.status-toast--visible {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.status-toast--success {
+  border-left-color: var(--green);
+}
+
+.status-toast--warning {
+  border-left-color: var(--orange);
+}
+
+.status-toast--error {
+  border-left-color: var(--red);
+}
+
+.status-toast__message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-toast__dismiss {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--base01);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.status-toast__dismiss:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-toast {
+    transition: none;
+  }
+}
