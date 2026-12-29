@@ -16,11 +16,12 @@ afterEach(() => {
   delete window.testRunner;
 });
 
-const renderHeaderBar = ({ isDirty, lastModifiedAt, localModifiedAt }) => {
+const renderHeaderBar = ({ isDirty, lastModifiedAt, localModifiedAt, isAuthenticated = false }) => {
   const path = '/notes/a.org';
   window.testRunner = true;
   const state = readInitialState();
   state.base = state.base.set('shouldShowTitleInOrgFile', true);
+  state.syncBackend = state.syncBackend.set('isAuthenticated', isAuthenticated);
   state.org.present = state.org.present.set('path', path).set(
     'files',
     Map({
@@ -72,4 +73,16 @@ test('keeps the file-browser navigation accessible without its wide text label',
   expect(fileBrowserLink.textContent).toBe('');
   expect(fileBrowserLink.title).toBe('File browser');
   expect(fileBrowserLink.querySelector('i').className).toContain('fa-sitemap');
+});
+
+test('omits the Help icon from the authenticated top bar', () => {
+  const { queryByTitle, getByTitle } = renderHeaderBar({
+    isDirty: false,
+    lastModifiedAt: '2026-10-09T10:00:00.000Z',
+    isAuthenticated: true,
+  });
+
+  expect(queryByTitle('Help')).toBeNull();
+  expect(getByTitle('Undo')).toBeTruthy();
+  expect(getByTitle('Redo')).toBeTruthy();
 });

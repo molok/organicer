@@ -18,6 +18,8 @@ When there are updates to the changelog, you will be notified and see a 'gift' i
     - A thin global strip shows all-file sync activity without shifting the page; Settings shows the file count. Org file headers now show the backend modification date, or the local edit date while changes are unsynchronized.
 *** Compact the file-browser link in the header
     - The file-browser navigation now uses an icon instead of a text label, leaving more room for the open Org file's title.
+*** Remove the Help shortcut from the top bar
+    - The Help icon no longer takes up space beside the file and navigation controls.
 *** Avoid downloading unchanged Org files
     - When a sync backend provides a stable revision, organice checks it before downloading a cached Org file and reuses the local copy if it has not changed.
 ** Fixed
