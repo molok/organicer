@@ -30,7 +30,7 @@ import { removeNativeCapture } from '../lib/native_captures';
 export const parseFile = (path, contents, remoteValidator = null) => (dispatch, getState) => {
   // Asynchronous, never throws: a failed write of the local copy must
   // not fail the sync.
-  saveFileContents(getState(), path, contents, remoteValidator);
+  const savePromise = saveFileContents(getState(), path, contents, remoteValidator);
   if (localStorageAvailable && !path.startsWith(STATIC_FILE_PREFIX)) {
     const opennessState = readOpennessState();
     if (!!opennessState) {
@@ -44,6 +44,7 @@ export const parseFile = (path, contents, remoteValidator = null) => (dispatch, 
     remoteValidator,
   });
   dispatch(applyOpennessState(path));
+  return savePromise;
 };
 
 export const setLastSyncAt = (lastSyncAt, path) => ({
@@ -1112,11 +1113,19 @@ export const updateLogEntryTime = (headerId, entryIndex, entryType, newTime) => 
   dirtying: true,
 });
 
-export const setSearchFilterInformation = (searchFilter, cursorPosition, context) => ({
+export const setSearchFilterInformation = (
+  searchFilter,
+  cursorPosition,
+  context,
+  searchAllOrgFiles = false,
+  searchRootPath = '/'
+) => ({
   type: 'SET_SEARCH_FILTER_INFORMATION',
   searchFilter,
   cursorPosition,
   context,
+  searchAllOrgFiles,
+  searchRootPath,
 });
 
 export const setShowClockDisplay = (showClockDisplay) => ({

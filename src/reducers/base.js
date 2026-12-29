@@ -61,6 +61,14 @@ const setLastSeenChangelogHeader = (state, action) =>
 
 const setLastViewedFile = (state, action) => state.set('lastViewedPath', action.lastViewedPath);
 
+const setSearchAllOrgFiles = (state, action) =>
+  state
+    .set('searchAllOrgFiles', action.searchAllOrgFiles)
+    .set('searchAllOrgFilesRoot', action.searchRootPath == null ? '/' : action.searchRootPath);
+
+const setGitLabRequestsPerMinute = (state, action) =>
+  state.set('gitLabRequestsPerMinute', action.gitLabRequestsPerMinute);
+
 const setCustomKeybinding = (state, action) => {
   if (!state.get('customKeybindings')) {
     state = state.set('customKeybindings', Map());
@@ -229,6 +237,10 @@ export default (state = Map(), action) => {
       return setLastSeenChangelogHeader(state, action);
     case 'SET_LAST_VIEWED_FILE':
       return setLastViewedFile(state, action);
+    case 'SET_SEARCH_ALL_ORG_FILES':
+      return setSearchAllOrgFiles(state, action);
+    case 'SET_GITLAB_REQUESTS_PER_MINUTE':
+      return setGitLabRequestsPerMinute(state, action);
     case 'SET_CUSTOM_KEYBINDING':
       return setCustomKeybinding(state, action);
     case 'RESTORE_BASE_SETTINGS':

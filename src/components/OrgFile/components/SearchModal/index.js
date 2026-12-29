@@ -2,23 +2,32 @@ import React, { useState, useEffect, useRef } from 'react';
 import { connect } from 'react-redux';
 import { bindActionCreators } from 'redux';
 import { capitalize } from 'lodash';
+import { List, Map } from 'immutable';
+import { Link } from 'react-router-dom';
 
 import './stylesheet.css';
 
 import classNames from 'classnames';
 import HeaderListView from './components/HeaderListView';
 import SearchHelp from './components/SearchHelp';
+import FolderRootAutocomplete from './components/FolderRootAutocomplete';
 
 import { isMobileBrowser, isIos } from '../../../../lib/browser_utils';
 import { millisDuration } from '../../../../lib/timestamps';
 
 import * as orgActions from '../../../../actions/org';
+import * as baseActions from '../../../../actions/base';
+import * as searchActions from '../../../../actions/search';
+import { normalizeGitLabRequestsPerMinute } from '../../../../util/gitlab_request_pacer';
+import { normalizeGlobalSearchRoot } from '../../../../util/global_search_scope';
 
 // INFO: SearchModal, AgendaModal and TaskListModal are very similar
 // in structure and partially in logic. When changing one, consider
 // changing all.
 function SearchModal(props) {
   const [dateDisplayType, setdateDisplayType] = useState('absolute');
+  const [searchRoot, setSearchRoot] = useState('');
+  const [globalSearchExpanded, setGlobalSearchExpanded] = useState(false);
   const searchInputRef = useRef(null);
   const {
     searchFilter,
@@ -29,10 +38,26 @@ function SearchModal(props) {
     showClockedTimes,
     clockedTime,
     activeClocks,
+    searchAllOrgFiles,
+    globalIndex = Map(),
+    syncBackendClient,
+    gitLabRequestsPerMinute,
+    isOnline,
   } = props;
   const bookmarks = allBookmarks.get(context);
   const bookmarkChosen = bookmarks.contains(searchFilter);
   const canSaveBookmark = searchFilterValid && searchFilter.length !== 0;
+  const globalIndexStatus = globalIndex.get('status', 'idle');
+  const isIndexing = globalIndexStatus === 'discovering' || globalIndexStatus === 'indexing';
+  const globalIndexIssues = globalIndex.get('issues') || List();
+  const searchRootIsValid = !searchRoot
+    .trim()
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter(Boolean)
+    .some((segment) => segment === '.' || segment === '..');
+  const searchQueryIsEmpty = !searchFilter || !searchFilter.trim();
+  const indexedRoot = globalIndex.get('rootPath') || '/';
 
   function handleHeaderClick(path, headerId) {
     props.onClose(path, headerId);
@@ -43,7 +68,37 @@ function SearchModal(props) {
   }
 
   function handleFilterChange(event) {
-    props.org.setSearchFilterInformation(event.target.value, event.target.selectionStart, context);
+    if (context === 'search' && searchAllOrgFiles) {
+      props.search.cancelGlobalSearchIndex();
+      props.base.setSearchAllOrgFiles(false, '/');
+    }
+    props.org.setSearchFilterInformation(
+      event.target.value,
+      event.target.selectionStart,
+      context,
+      false,
+      '/'
+    );
+  }
+
+  function handleSearchAllFilesChange(event) {
+    const enabled = event.target.checked;
+    if (enabled && !searchRootIsValid) return;
+    const normalizedRoot = normalizeGlobalSearchRoot(
+      searchRoot,
+      syncBackendClient && syncBackendClient.type
+    );
+    props.base.setSearchAllOrgFiles(enabled, normalizedRoot);
+    props.org.setSearchFilterInformation(
+      searchFilter,
+      searchFilter.length,
+      context,
+      enabled,
+      normalizedRoot
+    );
+    if (!enabled) {
+      props.search.cancelGlobalSearchIndex();
+    }
   }
 
   function onBookmarkButtonClick() {
@@ -75,6 +130,48 @@ function SearchModal(props) {
       return () => clearTimeout(timerId);
     }
   }, [context, activeClocks]); // Re-run if context or activeClocks changes
+
+  useEffect(() => {
+    if (searchAllOrgFiles && syncBackendClient && !activeClocks) {
+      props.search.indexAllOrgFiles(searchRoot);
+    }
+  }, [searchAllOrgFiles, syncBackendClient, isOnline, searchRoot, activeClocks]);
+
+  useEffect(() => {
+    if (context !== 'search' || activeClocks) return undefined;
+    return () => {
+      props.search.cancelGlobalSearchIndex();
+      props.base.setSearchAllOrgFiles(false, '/');
+    };
+  }, [context, activeClocks, props.search, props.base]);
+
+  const globalIndexMessage =
+    globalIndex.get('rateLimitedRequests', 0) > 0
+      ? 'The backend is rate limiting requests; retrying automatically.'
+      : {
+          discovering: `Finding Org files under ${indexedRoot}...`,
+          indexing: `Checking ${globalIndex.get('completed', 0)} of ${globalIndex.get(
+            'total',
+            0
+          )} files under ${indexedRoot}...`,
+          complete: `Indexed ${globalIndex.get('total', 0)} Org file(s) under ${indexedRoot}.`,
+          cancelled: `Scan stopped at ${globalIndex.get('completed', 0)} of ${globalIndex.get(
+            'total',
+            0
+          )} files under ${indexedRoot}.`,
+          offline: 'Offline: searching saved copies. Reconnect to check remote files.',
+          unavailable: 'Sign in to scan remote files. Saved copies remain searchable.',
+        }[globalIndexStatus];
+  const globalIndexMessageWithFallback =
+    globalIndexMessage ||
+    (!syncBackendClient ? 'Sign in to scan remote files. Saved copies remain searchable.' : null);
+  const globalSearchCollapsedStatus = searchAllOrgFiles
+    ? isIndexing
+      ? 'Scanning...'
+      : globalIndexStatus === 'complete'
+      ? `Indexed ${globalIndex.get('total', 0)} file(s)`
+      : globalIndexMessageWithFallback
+    : '';
 
   return (
     <>
@@ -133,6 +230,113 @@ function SearchModal(props) {
             />
           </div>
           <SearchHelp />
+          {context === 'search' && (
+            <div className="global-search">
+              <button
+                type="button"
+                className="global-search__summary"
+                aria-expanded={globalSearchExpanded}
+                aria-controls="global-search-options"
+                data-testid="global-search-options-toggle"
+                onClick={() => setGlobalSearchExpanded((expanded) => !expanded)}
+              >
+                <span>Search all .org files</span>
+                {globalSearchCollapsedStatus && (
+                  <span className="global-search__summary-status" aria-live="polite">
+                    {globalSearchCollapsedStatus}
+                  </span>
+                )}
+                <i
+                  className={classNames('fas', {
+                    'fa-chevron-down': !globalSearchExpanded,
+                    'fa-chevron-up': globalSearchExpanded,
+                  })}
+                  aria-hidden="true"
+                />
+              </button>
+              <div
+                id="global-search-options"
+                className="global-search__content"
+                hidden={!globalSearchExpanded}
+              >
+                <FolderRootAutocomplete
+                  client={syncBackendClient}
+                  value={searchRoot}
+                  onChange={(event) => setSearchRoot(event.target.value)}
+                  disabled={searchAllOrgFiles || !globalSearchExpanded}
+                  isValid={searchRootIsValid}
+                />
+                <label className="global-search__toggle">
+                  <input
+                    type="checkbox"
+                    checked={searchAllOrgFiles}
+                    onChange={handleSearchAllFilesChange}
+                    disabled={!searchRootIsValid || searchQueryIsEmpty}
+                    data-testid="search-all-org-files"
+                  />
+                  <span>Search all .org files under this folder</span>
+                </label>
+                <p className="global-search__description">
+                  Enter your query first, then enable this for a remote scan. Editing the query or
+                  closing Search turns it off. Folder suggestions make debounced directory-listing
+                  requests, cached for this Search session, and can be selected at each path level.
+                  The file scan starts only after you enable the checkbox. The first scan downloads
+                  files that are not cached yet; later scans check remote revisions when available.
+                </p>
+                {syncBackendClient && syncBackendClient.type === 'GitLab' && (
+                  <div className="global-search__rate-limit">
+                    GitLab limit: {gitLabRequestsPerMinute} requests/minute.{' '}
+                    <Link to="/settings">Configure</Link>
+                  </div>
+                )}
+                {searchAllOrgFiles && (
+                  <div className="global-search__status" aria-live="polite">
+                    {globalIndexMessageWithFallback}
+                    {globalIndex.get('issueCount', 0) > 0 && (
+                      <span>
+                        {' '}
+                        {globalIndex.get('issueCount')} item(s) could not be checked; saved copies
+                        remain searchable when available.
+                      </span>
+                    )}
+                    {globalIndex.get('unsyncedCount', 0) > 0 && (
+                      <span>
+                        {' '}
+                        {globalIndex.get('unsyncedCount')} file(s) with unsynced edits use their
+                        local copy.
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="global-search__button"
+                      onClick={
+                        isIndexing
+                          ? props.search.cancelGlobalSearchIndex
+                          : () => props.search.indexAllOrgFiles(searchRoot)
+                      }
+                      disabled={!isIndexing && !syncBackendClient}
+                    >
+                      {isIndexing
+                        ? 'Cancel scan'
+                        : globalIndexStatus === 'complete'
+                        ? 'Refresh index'
+                        : 'Scan this folder'}
+                    </button>
+                    {globalIndexIssues.size > 0 && (
+                      <details className="global-search__issues">
+                        <summary>Show files not checked</summary>
+                        <ul>
+                          {globalIndexIssues.map((issue) => (
+                            <li key={issue}>{issue}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -165,11 +369,20 @@ const mapStateToProps = (state) => {
     allBookmarks: state.org.present.get('bookmarks'),
     showClockedTimes: state.org.present.getIn(['search', 'showClockedTimes']),
     clockedTime: state.org.present.getIn(['search', 'clockedTime']),
+    searchAllOrgFiles: state.base.get('searchAllOrgFiles', false),
+    globalIndex: state.org.present.getIn(['search', 'globalIndex']),
+    syncBackendClient: state.syncBackend.get('client'),
+    gitLabRequestsPerMinute: normalizeGitLabRequestsPerMinute(
+      state.base.get('gitLabRequestsPerMinute')
+    ),
+    isOnline: state.base.get('online'),
   };
 };
 
 const mapDispatchToProps = (dispatch) => ({
   org: bindActionCreators(orgActions, dispatch),
+  base: bindActionCreators(baseActions, dispatch),
+  search: bindActionCreators(searchActions, dispatch),
 });
 
 export default connect(mapStateToProps, mapDispatchToProps)(SearchModal);

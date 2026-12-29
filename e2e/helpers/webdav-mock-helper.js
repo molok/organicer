@@ -11,6 +11,7 @@ class WebDAVMockHelper {
     this.page = page;
     this.mockFiles = new Map();
     this.mockEtags = new Map();
+    this.rateLimitedGets = new Map();
     this.etagCounter = 0;
     this.baseUrl = process.env.REACT_APP_WEBDAV_URL || 'https://example.com/webdav';
   }
@@ -93,6 +94,19 @@ class WebDAVMockHelper {
    */
   async mockGetFile(route, url) {
     const path = this.extractPath(url);
+    const rateLimit = this.rateLimitedGets.get(path);
+    if (rateLimit && rateLimit.remaining > 0) {
+      rateLimit.remaining -= 1;
+      await route.fulfill({
+        status: 429,
+        headers: {
+          'Content-Type': 'text/plain',
+          'Retry-After': rateLimit.retryAfter,
+        },
+        body: 'Too many requests',
+      });
+      return;
+    }
 
     if (this.mockFiles.has(path)) {
       await route.fulfill({
@@ -178,6 +192,11 @@ class WebDAVMockHelper {
     this.setMockFile(normalizedPath, content);
   }
 
+  rateLimitNextGet(path, retryAfter = '1') {
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    this.rateLimitedGets.set(normalizedPath, { remaining: 1, retryAfter });
+  }
+
   setMockFile(path, content) {
     this.mockFiles.set(path, content);
     this.etagCounter += 1;
@@ -191,6 +210,7 @@ class WebDAVMockHelper {
   clearMockFiles() {
     this.mockFiles.clear();
     this.mockEtags.clear();
+    this.rateLimitedGets.clear();
     this.etagCounter = 0;
   }
 
@@ -241,26 +261,37 @@ class WebDAVMockHelper {
    * @returns {Array} - Array of file info objects
    */
   getDirectoryContents(path) {
-    const normalizedPath = path === '/' ? '' : path;
+    const normalizedPath = path === '/' ? '' : path.replace(/\/+$/, '');
+    const prefix = normalizedPath ? `${normalizedPath}/` : '/';
+    const contents = new Map();
 
-    return Array.from(this.mockFiles.entries())
-      .filter(([filePath]) => {
-        if (normalizedPath === '') {
-          // Root directory: show files not in subdirectories
-          return !filePath.substring(1).includes('/');
-        }
-        // Subdirectory: show files under this path
-        return (
-          filePath.startsWith(normalizedPath) &&
-          filePath.substring(normalizedPath.length + 1).indexOf('/') === -1
-        );
-      })
-      .map(([filePath, content]) => ({
-        path: filePath,
-        name: filePath.split('/').pop(),
-        size: content.length,
-        lastModified: new Date().toISOString(),
-      }));
+    this.mockFiles.forEach((content, filePath) => {
+      if (!filePath.startsWith(prefix)) return;
+      const relativePath = filePath.substring(prefix.length);
+      const [firstSegment, ...remainingSegments] = relativePath.split('/');
+      if (!firstSegment) return;
+
+      if (remainingSegments.length > 0) {
+        const directoryPath = `${prefix}${firstSegment}`;
+        contents.set(directoryPath, {
+          path: directoryPath,
+          name: firstSegment,
+          isDirectory: true,
+          size: 0,
+          lastModified: new Date().toISOString(),
+        });
+      } else {
+        contents.set(filePath, {
+          path: filePath,
+          name: firstSegment,
+          isDirectory: false,
+          size: content.length,
+          lastModified: new Date().toISOString(),
+        });
+      }
+    });
+
+    return Array.from(contents.values());
   }
 
   /**
@@ -312,7 +343,7 @@ class WebDAVMockHelper {
               <D:displayname>${this.escapeXml(file.name)}</D:displayname>
               <D:getcontentlength>${file.size}</D:getcontentlength>
               <D:getlastmodified>${file.lastModified}</D:getlastmodified>
-              <D:resourcetype/>
+              <D:resourcetype>${file.isDirectory ? '<D:collection/>' : ''}</D:resourcetype>
             </D:prop>
             <D:status>HTTP/1.1 200 OK</D:status>
           </D:propstat>

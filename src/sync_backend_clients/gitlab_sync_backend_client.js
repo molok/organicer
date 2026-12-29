@@ -16,6 +16,10 @@ import {
   PENDING_OAUTH_SERVICE_FIELD,
 } from '../lib/native_app';
 import { getPersistedField, persistField } from '../util/settings_persister';
+import {
+  createGitLabRequestPacedFetch,
+  normalizeGitLabRequestsPerMinute,
+} from '../util/gitlab_request_pacer';
 
 import { fromJS, Map } from 'immutable';
 import { blobToBase64, findAvailableAttachmentPath } from './attachment_file_utils';
@@ -70,9 +74,10 @@ export const createGitlabOAuth = () => {
   // More info: https://github.com/BitySA/oauth2-auth-code-pkce/issues/29
   // TODO: remove this workaround if/when oauth2-auth-code-pkce fixes the issue.
   let expiryPromise;
-  let invalidGrantPromise;
+  let reauthorizationPending = false;
+  let reauthorizationPromise;
   const OAuthClient = isNativeApp() ? NativeOAuth2AuthCodePKCE : OAuth2AuthCodePKCE;
-  return new OAuthClient({
+  const oauthClient = new OAuthClient({
     authorizationUrl: 'https://gitlab.com/oauth/authorize',
     tokenUrl: 'https://gitlab.com/oauth/token',
     clientId: process.env.REACT_APP_GITLAB_CLIENT_ID,
@@ -82,20 +87,25 @@ export const createGitlabOAuth = () => {
       if (!expiryPromise) {
         expiryPromise = refreshToken();
       }
-      const result = await expiryPromise;
-      expiryPromise = undefined;
-      return result;
+      try {
+        return await expiryPromise;
+      } finally {
+        expiryPromise = undefined;
+      }
     },
     onInvalidGrant: async (refreshAuthCodeOrToken) => {
-      if (!invalidGrantPromise) {
-        invalidGrantPromise = refreshAuthCodeOrToken();
+      if (reauthorizationPending) return reauthorizationPromise;
+      reauthorizationPending = true;
+      try {
+        reauthorizationPromise = refreshAuthCodeOrToken();
+        await reauthorizationPromise;
+      } finally {
+        reauthorizationPromise = undefined;
       }
-      // This is a void promise, so don't need to return the result. Refer to the TypeScript source
-      // of OAuth2AuthCodePKCE. Types are great.
-      await invalidGrantPromise;
-      invalidGrantPromise = undefined;
     },
   });
+  oauthClient.isReauthorizationPending = () => reauthorizationPending;
+  return oauthClient;
 };
 
 /**
@@ -197,9 +207,19 @@ const API_URL = 'https://gitlab.com/api/v4';
  * @param {OAuth2AuthCodePKCE} oauthClient
  */
 export default (oauthClient) => {
-  const decoratedFetch = oauthClient.decorateFetchHTTPClient(fetch);
+  const pacedFetch = createGitLabRequestPacedFetch(fetch, () =>
+    normalizeGitLabRequestsPerMinute(getPersistedField('gitLabRequestsPerMinute'))
+  );
+  const decoratedFetch = oauthClient.decorateFetchHTTPClient(pacedFetch);
+  const apiFetch = (url, options, signal) => {
+    const requestOptions = { ...(options || {}), ...(signal ? { signal } : {}) };
+    return options || signal ? decoratedFetch(url, requestOptions) : decoratedFetch(url);
+  };
 
   const getProjectApi = () => `${API_URL}/projects/${getPersistedField('gitLabProject')}`;
+  const isReauthorizationPending = () =>
+    typeof oauthClient.isReauthorizationPending === 'function' &&
+    oauthClient.isReauthorizationPending();
 
   const isSignedIn = async () => {
     if (!oauthClient.isAuthorized()) {
@@ -223,8 +243,17 @@ export default (oauthClient) => {
         console.warn('Could not reach GitLab to refresh the OAuth access token', e);
         return true;
       }
-      console.error('Error trying to get OAuth access token.');
-      console.error(e);
+      if (isReauthorizationPending()) {
+        console.warn('GitLab token refresh was rejected; reauthorization has started.');
+        return false;
+      }
+      console.error('Error trying to get OAuth access token.', {
+        name: e && e.name,
+        message: e && e.message,
+        error: e && e.error,
+        errorDescription: e && (e.error_description || e.errorDescription),
+        status: e && e.status,
+      });
       return false;
     }
   };
@@ -243,9 +272,9 @@ export default (oauthClient) => {
     // commit.
     const [userResponse, membersResponse] = await Promise.all([
       // https://docs.gitlab.com/ee/api/users.html#list-current-user-for-normal-users
-      decoratedFetch(`${API_URL}/user`),
+      apiFetch(`${API_URL}/user`),
       // https://docs.gitlab.com/ee/api/members.html#list-all-members-of-a-group-or-project
-      decoratedFetch(`${getProjectApi()}/members`),
+      apiFetch(`${getProjectApi()}/members`),
     ]);
     if (!userResponse.ok || !membersResponse.ok) {
       return false;
@@ -263,12 +292,22 @@ export default (oauthClient) => {
   };
 
   let cachedDefaultBranch;
-  const getDefaultBranch = async () => {
+  const responseError = (apiName, response) => {
+    const error = new Error(
+      `Unexpected response from ${apiName} API. Status code: ${response.status}`
+    );
+    error.status = response.status;
+    const retryAfter = response.headers && response.headers.get('retry-after');
+    if (retryAfter) error.retryAfter = retryAfter;
+    return error;
+  };
+
+  const getDefaultBranch = async (signal) => {
     if (!cachedDefaultBranch) {
       // https://docs.gitlab.com/ee/api/projects.html#get-single-project
-      const response = await decoratedFetch(getProjectApi());
+      const response = await apiFetch(getProjectApi(), undefined, signal);
       if (!response.ok) {
-        throw new Error(`Unexpected response from project API. Status code: ${response.status}`);
+        throw responseError('project', response);
       }
       const body = await response.json();
       cachedDefaultBranch = body.default_branch;
@@ -276,10 +315,10 @@ export default (oauthClient) => {
     return cachedDefaultBranch;
   };
 
-  const fetchDirectory = async (url) => {
-    const response = await decoratedFetch(url);
+  const fetchDirectory = async (url, signal) => {
+    const response = await apiFetch(url, undefined, signal);
     if (!response.ok) {
-      throw new Error(`Unexpected response from directory API. Status code: ${response.status}`);
+      throw responseError('directory', response);
     }
     const pages = parseLinkHeader(response.headers.get('link'));
     const data = await response.json();
@@ -292,41 +331,41 @@ export default (oauthClient) => {
     };
   };
 
-  const getDirectoryListing = async (path) => {
+  const getDirectoryListing = async (path, { signal } = {}) => {
     const params = new URLSearchParams({
       pagination: 'keyset',
-      ref: await getDefaultBranch(),
+      ref: await getDefaultBranch(signal),
       // Organice requires a leading "/", whereas GitLab API requires
       // there *not* be one.
       path: path.replace(/^\//, ''),
       per_page: 100,
     });
     // https://docs.gitlab.com/ee/api/repositories.html#list-repository-tree
-    return await fetchDirectory(`${getProjectApi()}/repository/tree?${params}`);
+    return await fetchDirectory(`${getProjectApi()}/repository/tree?${params}`, signal);
   };
 
-  const getMoreDirectoryListing = async (additionalSyncBackendState) =>
-    await fetchDirectory(additionalSyncBackendState.get('cursor'));
+  const getMoreDirectoryListing = async (additionalSyncBackendState, { signal } = {}) =>
+    await fetchDirectory(additionalSyncBackendState.get('cursor'), signal);
 
-  const getRawFileResponse = async (path) => {
+  const getRawFileResponse = async (path, { signal } = {}) => {
     const params = new URLSearchParams({
-      ref: await getDefaultBranch(),
+      ref: await getDefaultBranch(signal),
     });
     const encodedPath = encodeURIComponent(path.replace(/^\//, ''));
     // https://docs.gitlab.com/ee/api/repository_files.html#get-raw-file-from-repository
-    const response = await decoratedFetch(
-      `${getProjectApi()}/repository/files/${encodedPath}/raw?${params}`
+    const response = await apiFetch(
+      `${getProjectApi()}/repository/files/${encodedPath}/raw?${params}`,
+      undefined,
+      signal
     );
     if (!response.ok) {
-      const error = new Error(`Unexpected response from file API. Status code: ${response.status}`);
-      error.status = response.status;
-      throw error;
+      throw responseError('file', response);
     }
     return response;
   };
 
-  const getRawFile = async (path) => {
-    const response = await getRawFileResponse(path);
+  const getRawFile = async (path, options) => {
+    const response = await getRawFileResponse(path, options);
     return {
       contents: await response.text(),
       commit: response.headers.get('x-gitlab-last-commit-id'),
@@ -338,13 +377,15 @@ export default (oauthClient) => {
     };
   };
 
-  const getCommitDate = async (sha) => {
+  const getCommitDate = async (sha, { signal } = {}) => {
     // https://docs.gitlab.com/ee/api/commits.html#get-a-single-commit
-    const response = await decoratedFetch(
-      `${getProjectApi()}/repository/commits/${sha}?stats=false`
+    const response = await apiFetch(
+      `${getProjectApi()}/repository/commits/${sha}?stats=false`,
+      undefined,
+      signal
     );
     if (!response.ok) {
-      throw new Error(`Unexpected response from commit API. Status code: ${response.status}`);
+      throw responseError('commit', response);
     }
     const body = await response.json();
     // Dates are ISO-8601. Note: while commit date *should* generally
@@ -357,44 +398,42 @@ export default (oauthClient) => {
     return committed > authored ? committed.toISOString() : authored.toISOString();
   };
 
-  const getFileContentsAndMetadata = async (path) => {
-    const file = await getRawFile(path);
+  const getFileContentsAndMetadata = async (path, options) => {
+    const file = await getRawFile(path, options);
     return {
       contents: file.contents,
-      lastModifiedAt: await getCommitDate(file.commit),
+      lastModifiedAt: await getCommitDate(file.commit, options),
       remoteValidator: file.remoteValidator,
     };
   };
 
   // Parentheses are necessarily to await the actual promise. Yay,
   // foot-guns.
-  const getFileContents = async (path) => (await getRawFile(path)).contents;
-  const getFileContentsAsBlob = async (path) => (await getRawFileResponse(path)).blob();
+  const getFileContents = async (path, options) => (await getRawFile(path, options)).contents;
+  const getFileContentsAsBlob = async (path, options) =>
+    (await getRawFileResponse(path, options)).blob();
 
-  const getFileMetadataResponse = async (path) => {
+  const getFileMetadataResponse = async (path, { signal } = {}) => {
     const params = new URLSearchParams({
-      ref: await getDefaultBranch(),
+      ref: await getDefaultBranch(signal),
     });
     const encodedPath = encodeURIComponent(path.replace(/^\//, ''));
-    const response = await decoratedFetch(
+    const response = await apiFetch(
       `${getProjectApi()}/repository/files/${encodedPath}?${params}`,
-      { method: 'HEAD' }
+      { method: 'HEAD' },
+      signal
     );
     if (response.status === 405 || response.status === 501) {
       return null;
     }
     if (!response.ok) {
-      const error = new Error(
-        `Unexpected response from file metadata API. Status code: ${response.status}`
-      );
-      error.status = response.status;
-      throw error;
+      throw responseError('file metadata', response);
     }
     return response;
   };
 
-  const getBinaryFileMetadata = async (path) => {
-    const response = await getFileMetadataResponse(path);
+  const getBinaryFileMetadata = async (path, options) => {
+    const response = await getFileMetadataResponse(path, options);
     if (!response) return null;
     return (
       response.headers.get('x-gitlab-blob-id') ||
@@ -404,8 +443,8 @@ export default (oauthClient) => {
     );
   };
 
-  const getFileMetadata = async (path) => {
-    const response = await getFileMetadataResponse(path);
+  const getFileMetadata = async (path, options) => {
+    const response = await getFileMetadataResponse(path, options);
     if (!response) return null;
     const validator =
       response.headers.get('x-gitlab-last-commit-id') ||
@@ -431,7 +470,7 @@ export default (oauthClient) => {
     //
     // https://docs.gitlab.com/ee/api/commits.html#create-a-commit-with-multiple-files-and-actions
     // https://docs.gitlab.com/ee/api/repository_files.html
-    await decoratedFetch(`${getProjectApi()}/repository/commits`, {
+    await apiFetch(`${getProjectApi()}/repository/commits`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -495,6 +534,7 @@ export default (oauthClient) => {
     type: 'GitLab',
     binaryCacheNamespace: `GitLab:${getPersistedField('gitLabProject')}`,
     isSignedIn,
+    isReauthorizationPending,
     isProjectAccessible,
     getDirectoryListing,
     getMoreDirectoryListing,

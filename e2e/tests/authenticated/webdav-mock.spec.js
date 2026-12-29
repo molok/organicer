@@ -391,6 +391,88 @@ test.describe('WebDAV Mock Tests', () => {
       expect(fileGets).toBe(1);
     });
 
+    test('searches an unopened nested Org file when global search is enabled', async ({ page }) => {
+      webdavMock.addMockFile('/notes/unopened.org', '* Outside selected folder\n');
+      webdavMock.addMockFile('/notes/italiane/secondi/unopened.org', '* GlobalSearchNeedle\n');
+      webdavMock.addMockFile('/outside.org', '* GlobalSearchNeedle\n');
+      webdavMock.rateLimitNextGet('/notes/italiane/secondi/unopened.org');
+      let selectedFileGets = 0;
+      let siblingFileGets = 0;
+      let outsideFileGets = 0;
+      page.on('request', (request) => {
+        if (request.method() !== 'GET') return;
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/webdav/notes/italiane/secondi/unopened.org')) selectedFileGets += 1;
+        if (path.endsWith('/webdav/notes/unopened.org')) siblingFileGets += 1;
+        if (path.endsWith('/webdav/outside.org')) outsideFileGets += 1;
+      });
+
+      await signInViaLocalStorage(page);
+      await page.click('text=test.org');
+      await expect(page.locator('.org-file-container')).toBeVisible();
+      await page.getByTitle('Show Search / Task List').click();
+      const globalSearchToggle = page.getByTestId('global-search-options-toggle');
+      const globalSearchPanel = page.locator('#global-search-options');
+      await expect(globalSearchToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(globalSearchPanel).toBeHidden();
+      const filterPrecedesGlobalSearch = await page.evaluate(() => {
+        const filter = document.querySelector('[data-testid="search-filter-input"]');
+        const toggle = document.querySelector('[data-testid="global-search-options-toggle"]');
+        return !!(filter.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      expect(filterPrecedesGlobalSearch).toBe(true);
+      await globalSearchToggle.click();
+      await expect(globalSearchPanel).toBeVisible();
+      await expect(page.getByTestId('search-all-org-files')).not.toBeChecked();
+      await expect(page.getByTestId('search-all-org-files')).toBeDisabled();
+      await globalSearchToggle.click();
+      await expect(globalSearchPanel).toBeHidden();
+      await globalSearchToggle.click();
+      await expect(globalSearchPanel).toBeVisible();
+      await page.getByTestId('search-filter-input').fill('GlobalSearchNeedle');
+      await expect(page.getByTestId('search-all-org-files')).toBeEnabled();
+      const rootInput = page.getByTestId('search-root-folder');
+      await rootInput.fill('no');
+      await expect(
+        page.locator('#global-search-folder-suggestions option[value="notes/"]')
+      ).toHaveCount(1);
+      await rootInput.fill('notes/');
+      await expect(
+        page.locator('#global-search-folder-suggestions option[value="notes/"]')
+      ).toHaveCount(1);
+      await expect(
+        page.getByText('No matching folders found; you can still enter the path manually.')
+      ).toHaveCount(0);
+      await rootInput.fill('notes/it');
+      await expect(
+        page.locator('#global-search-folder-suggestions option[value="notes/italiane/"]')
+      ).toHaveCount(1);
+      await rootInput.fill('notes/italiane/');
+      await expect(
+        page.locator('#global-search-folder-suggestions option[value="notes/italiane/"]')
+      ).toHaveCount(1);
+      await rootInput.fill('notes/italiane/se');
+      await expect(
+        page.locator('#global-search-folder-suggestions option[value="notes/italiane/secondi/"]')
+      ).toHaveCount(1);
+      await rootInput.fill('notes/italiane/secondi/');
+      await page.getByTestId('search-all-org-files').check();
+
+      await expect(
+        page.getByText('The backend is rate limiting requests; retrying automatically.')
+      ).toBeVisible();
+      await expect(
+        page.getByText('Indexed 1 Org file(s) under /notes/italiane/secondi.')
+      ).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('GlobalSearchNeedle', { exact: true })).toBeVisible();
+      expect(selectedFileGets).toBe(2);
+      expect(siblingFileGets).toBe(0);
+      expect(outsideFileGets).toBe(0);
+
+      await page.getByTestId('search-filter-input').fill('NextQuery');
+      await expect(page.getByTestId('search-all-org-files')).not.toBeChecked();
+    });
+
     test('5. should save file changes', async ({ page }) => {
       await signInViaLocalStorage(page);
 

@@ -31,6 +31,7 @@ import {
   _updateHeaderFromDescription,
 } from '../lib/parse_org';
 import { attributedStringToRawText } from '../lib/export_org';
+import { isPathWithinGlobalSearchRoot } from '../util/global_search_scope';
 import {
   indexOfHeaderWithId,
   indexAndHeaderWithId,
@@ -1583,18 +1584,38 @@ export const determineIncludedFiles = (files, fileSettings, path, settingValue, 
     }),
   ]);
 
+export const filesForSearch = (
+  files,
+  fileSettings,
+  path,
+  searchAllOrgFiles,
+  searchRootPath = '/'
+) => {
+  if (!searchAllOrgFiles) {
+    return determineIncludedFiles(files, fileSettings, path, 'includeInSearch', false);
+  }
+
+  return files.filter(
+    (_file, filePath) =>
+      isPathWithinGlobalSearchRoot(filePath, searchRootPath) &&
+      (filePath === path || (!filePath.startsWith(STATIC_FILE_PREFIX) && /\.org$/i.test(filePath)))
+  );
+};
+
 const searchHeaders = ({ searchFilterExpr = [], headersToSearch, path }) => {
-  let filteredHeaders;
+  let filteredHeaders = Map();
   let nrOfHeadersToSearch = 200;
   const searchFilterFunction = isMatch(searchFilterExpr);
 
   // search the current file first
-  const headersFoundInCurrentFile = headersToSearch
-    .get(path)
-    .filter(searchFilterFunction)
-    .take(nrOfHeadersToSearch);
-  nrOfHeadersToSearch -= headersFoundInCurrentFile.count();
-  filteredHeaders = Map().set(path, headersFoundInCurrentFile);
+  const currentFileHeaders = headersToSearch.get(path);
+  if (currentFileHeaders) {
+    const headersFoundInCurrentFile = currentFileHeaders
+      .filter(searchFilterFunction)
+      .take(nrOfHeadersToSearch);
+    nrOfHeadersToSearch -= headersFoundInCurrentFile.count();
+    filteredHeaders = filteredHeaders.set(path, headersFoundInCurrentFile);
+  }
 
   // search rest of files until nrOfHeadersToDisplay results are found
   const filePathsToSearch = headersToSearch.keySeq().filter((p) => p !== path);
@@ -1640,7 +1661,13 @@ export const setSearchFilterInformation = (state, action) => {
   if (context === 'agenda') {
     files = determineIncludedFiles(files, fileSettings, path, 'includeInAgenda', false);
   } else if (context === 'search') {
-    files = determineIncludedFiles(files, fileSettings, path, 'includeInSearch', false);
+    files = filesForSearch(
+      files,
+      fileSettings,
+      path,
+      action.searchAllOrgFiles,
+      action.searchRootPath
+    );
   } else if (context === 'task-list') {
     files = determineIncludedFiles(files, fileSettings, path, 'includeInTasklist', false);
   } else if (context === 'refile') {
@@ -1734,15 +1761,17 @@ export const setSearchFilterInformation = (state, action) => {
     // TODO: Currently only showing suggestions based on opened file.
     // Decide if they should be based on all files.
     const currentFile = files.get(path);
-    const headersOfFile = currentFile.get('headers');
-    const todoKeywords = getTodoKeywordSetsAsFlattenedArray(currentFile);
-    const tagNames = extractAllOrgTags(headersOfFile).toJS();
-    const allProperties = extractAllOrgProperties(headersOfFile).toJS();
-    searchFilterSuggestions = computeCompletionsForDatalist(todoKeywords, tagNames, allProperties)(
-      searchFilterExpr,
-      searchFilter,
-      cursorPosition
-    );
+    if (currentFile) {
+      const headersOfFile = currentFile.get('headers');
+      const todoKeywords = getTodoKeywordSetsAsFlattenedArray(currentFile);
+      const tagNames = extractAllOrgTags(headersOfFile).toJS();
+      const allProperties = extractAllOrgProperties(headersOfFile).toJS();
+      searchFilterSuggestions = computeCompletionsForDatalist(
+        todoKeywords,
+        tagNames,
+        allProperties
+      )(searchFilterExpr, searchFilter, cursorPosition);
+    }
   }
 
   state.setIn(['search', 'searchFilterSuggestions'], searchFilterSuggestions);
@@ -2025,6 +2054,8 @@ const reducer = (state, action) => {
       return inFile(updateLogEntryTime);
     case 'SET_SEARCH_FILTER_INFORMATION':
       return setSearchFilterInformation(state, action);
+    case 'SET_GLOBAL_SEARCH_INDEX_PROGRESS':
+      return state.setIn(['search', 'globalIndex'], fromJS(action.progress));
     case 'SET_PATH':
       return setPath(state, action);
     case 'TOGGLE_CLOCK_DISPLAY':

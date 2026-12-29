@@ -732,6 +732,65 @@ precedence over timestamp skew: clean files are pulled and dirty files
 use the existing conflict choice. Backends without a usable revision
 continue to rely on the existing timestamp-based behavior.
 
+*** adr-006-search-all-org-files
+:PROPERTIES:
+:CUSTOM_ID: adr-006-search-all-org-files
+:END:
+
+**** Index all remote Org files for search
+
+***** Status
+
+Accepted
+
+***** Context
+
+Search previously considered only the open file and other already loaded
+files selected in File settings. Searching a whole backend requires
+discovering and parsing Org files that may never have been opened.
+
+***** Decision
+
+Add an explicit, per-query checkbox in Search that recursively lists
+remote directories below an optional user-entered root and indexes files
+ending in =.org=. The checkbox starts off, is reset when the query changes
+or Search closes, and is not persisted. Include only files within the
+selected root in the results. Download missing content and content whose
+stored remote revision changed; reuse cached content when a reliable
+revision matches. Keep unsynced local copies intact, limit concurrent file
+requests, and report per-path failures without stopping the scan.
+
+Offer folder autocomplete from the backend's directory listings, debounce
+requests, and cache each visited directory listing for the current Search
+session. Suggestions are for folders only; users can still type a path
+manually if a folder is not suggested. Accept paths with or without a
+trailing slash, and keep these controls collapsed below the Search field
+until the user expands them.
+
+Pace every GitLab API request made by organice using the configurable
+per-minute limit (90 by default, up to 2,000), rather than estimating
+request counts per file. This maximum matches GitLab.com's highest
+documented per-user burst limit. Keep Retry-After handling as a fallback
+for server limits or requests that the local pacer cannot account for.
+
+GitLab also applies plan-specific sustained hourly limits, which can be
+lower than the configured per-minute burst rate. As of 2026-12-29, the
+documented per-user burst limits are 100/minute for Free, 1,250/minute for
+Premium, and 2,000/minute for Ultimate; the sustained limits are 5,000,
+15,000, and 25,000 per hour respectively. The Premium and Ultimate limits
+are not yet in effect.
+
+***** Consequences
+
+The first scan can transfer the contents of every uncached Org file. Later
+scans still list directories and check metadata, but avoid downloading
+unchanged files on backends with reliable revisions. Files without a
+revision are downloaded on each scan. Indexed files are stored in the
+existing local Org cache and remain searchable offline. GitLab requests from
+all organice features share the configured pacer, so scans and ordinary sync
+operations obey the same rate. A high burst setting does not bypass GitLab's
+hourly quotas; 429 retry handling remains necessary.
+
 
 * Building this documentation
   :PROPERTIES:

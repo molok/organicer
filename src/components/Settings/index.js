@@ -18,6 +18,12 @@ import NotificationSettings from './NotificationSettings';
 
 import { isNativeApp } from '../../lib/native_app';
 import { themeNames } from '../../lib/color';
+import {
+  DEFAULT_GITLAB_REQUESTS_PER_MINUTE,
+  MAX_GITLAB_REQUESTS_PER_MINUTE,
+  MIN_GITLAB_REQUESTS_PER_MINUTE,
+  normalizeGitLabRequestsPerMinute,
+} from '../../util/gitlab_request_pacer';
 
 const Settings = ({
   fontSize,
@@ -47,6 +53,8 @@ const Settings = ({
   visualStyle,
   enableHeaderSwipeActions,
   enableHeaderDragReordering,
+  syncBackendClient,
+  gitLabRequestsPerMinute,
   base,
   org,
 }) => {
@@ -104,6 +112,15 @@ const Settings = ({
 
   const handleShouldSyncOnBecomingVisibleChange = () =>
     base.setShouldSyncOnBecomingVisibile(!shouldSyncOnBecomingVisibile);
+
+  const handleGitLabRequestsPerMinuteChange = (event) => {
+    const value = parseInt(event.target.value, 10);
+    if (Number.isInteger(value)) {
+      base.setGitLabRequestsPerMinute(
+        Math.min(MAX_GITLAB_REQUESTS_PER_MINUTE, Math.max(MIN_GITLAB_REQUESTS_PER_MINUTE, value))
+      );
+    }
+  };
 
   const handleShouldShowTitleInOrgFile = () =>
     base.setShouldShowTitleInOrgFile(!shouldShowTitleInOrgFile);
@@ -230,6 +247,35 @@ const Settings = ({
           onToggle={handleShouldSyncOnBecomingVisibleChange}
         />
       </div>
+
+      {syncBackendClient && syncBackendClient.type === 'GitLab' && (
+        <div
+          className="setting-container setting-container--vertical"
+          data-testid="gitlab-rate-limit"
+        >
+          <label className="setting-label" htmlFor="gitlab-requests-per-minute">
+            GitLab API requests per minute
+          </label>
+          <div className="setting-label__description">
+            Maximum rate for GitLab API requests made by organice (default 90, range 1-2,000 per
+            minute). GitLab also enforces plan-specific hourly limits.{' '}
+            <ExternalLink href="https://docs.gitlab.com/user/gitlab_com/rate_limits/">
+              Rate limit details
+            </ExternalLink>
+          </div>
+          <input
+            id="gitlab-requests-per-minute"
+            type="number"
+            min={MIN_GITLAB_REQUESTS_PER_MINUTE}
+            max={MAX_GITLAB_REQUESTS_PER_MINUTE}
+            step="1"
+            className="textfield default-deadline-value-textfield gitlab-request-rate-input"
+            value={gitLabRequestsPerMinute || DEFAULT_GITLAB_REQUESTS_PER_MINUTE}
+            onChange={handleGitLabRequestsPerMinuteChange}
+            data-testid="gitlab-requests-per-minute-input"
+          />
+        </div>
+      )}
 
       <div className="setting-container">
         <div className="setting-label">
@@ -512,6 +558,10 @@ const mapStateToProps = (state) => {
     shouldLiveSync: state.base.get('shouldLiveSync'),
     showDeadlineDisplay: state.base.get('showDeadlineDisplay'),
     shouldSyncOnBecomingVisibile: state.base.get('shouldSyncOnBecomingVisibile'),
+    syncBackendClient: state.syncBackend.get('client'),
+    gitLabRequestsPerMinute: normalizeGitLabRequestsPerMinute(
+      state.base.get('gitLabRequestsPerMinute')
+    ),
     shouldShowTitleInOrgFile: state.base.get('shouldShowTitleInOrgFile'),
     shouldLogIntoDrawer: state.base.get('shouldLogIntoDrawer'),
     closeSubheadersRecursively: state.base.get('closeSubheadersRecursively'),

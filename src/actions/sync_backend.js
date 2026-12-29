@@ -17,6 +17,7 @@ import {
   getOfflinePaths,
   putListingRecord,
 } from '../util/file_store';
+import { cancelGlobalSearchIndex } from './search';
 import { clearInFlightBinaryFileRequests } from '../util/binary_file_cache';
 import { remoteValidatorRecord } from '../util/remote_file_validator';
 import { createGitlabOAuth } from '../sync_backend_clients/gitlab_sync_backend_client';
@@ -31,6 +32,7 @@ import pathParse from 'path-parse';
 import { List, Map, Set } from 'immutable';
 
 export const signOut = () => (dispatch, getState) => {
+  const searchIndexCancellation = dispatch(cancelGlobalSearchIndex());
   clearInFlightBinaryFileRequests();
   switch (getState().syncBackend.get('client', {}).type) {
     case 'WebDAV':
@@ -67,9 +69,15 @@ export const signOut = () => (dispatch, getState) => {
   if (localStorageAvailable) {
     localStorage.clear();
   }
-  clearFileStore().catch((error) => console.warn('Could not delete local file copies', error));
-  // They are about the files of the account that was signed out of.
-  cancelAllNotifications();
+  return Promise.resolve(searchIndexCancellation)
+    .catch(() => {})
+    .then(() =>
+      clearFileStore().catch((error) => console.warn('Could not delete local file copies', error))
+    )
+    .then(() => {
+      // They are about the files of the account that was signed out of.
+      cancelAllNotifications();
+    });
 };
 
 // `offline` is set when showing a listing saved during an earlier visit
@@ -101,6 +109,16 @@ const saveListing = (path, listing) =>
     console.warn(`Could not save the listing of ${path}`, error)
   );
 
+export const isAuthenticationErrorForSyncBackend = (error, clientType) => {
+  const errorSummary = _.get(error, 'error.error_summary') || '';
+  const status = error && error.status;
+  return (
+    status === 401 ||
+    (clientType === 'Dropbox' && status === 400) ||
+    errorSummary.includes('expired_access_token')
+  );
+};
+
 // Shows the listing of `path` saved during an earlier visit. Files can
 // be opened when they have a local copy or are loaded, folders when
 // their listing was saved.
@@ -130,9 +148,13 @@ export const getDirectoryListing = (path) => (dispatch, getState) => {
     return dispatch(showSavedListing(path));
   }
 
+  const client = getState().syncBackend.get('client');
+  if (!client) {
+    return dispatch(showSavedListing(path));
+  }
+
   dispatch(setLoadingMessage('Getting listing...'));
 
-  const client = getState().syncBackend.get('client');
   return client
     .getDirectoryListing(path)
     .then(({ listing, hasMore, additionalSyncBackendState }) => {
@@ -144,11 +166,28 @@ export const getDirectoryListing = (path) => (dispatch, getState) => {
     })
     .catch((error) => {
       dispatch(hideLoadingMessage());
-      const error_summary = _.get(error, 'error.error_summary') || '';
-      if ([400, 401].includes(error.status) || error_summary.includes('expired_access_token')) {
+      const client = getState().syncBackend.get('client');
+      const clientType = client && client.type;
+      const status = (error && error.status) || 'unknown';
+      const reauthorizationPending =
+        clientType === 'GitLab' &&
+        client.isReauthorizationPending &&
+        client.isReauthorizationPending();
+      if (isAuthenticationErrorForSyncBackend(error, clientType) && !reauthorizationPending) {
+        console.warn(
+          `${
+            clientType || 'Sync backend'
+          } authentication failed while listing ${path} (HTTP ${status}).`,
+          error
+        );
         dispatch(signOut());
       } else {
-        console.error(error);
+        console.error(
+          `Could not get ${
+            clientType || 'sync backend'
+          } directory listing for ${path} (HTTP ${status}):`,
+          error
+        );
         return dispatch(showSavedListing(path));
       }
     });

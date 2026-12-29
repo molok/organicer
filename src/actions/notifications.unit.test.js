@@ -29,9 +29,9 @@ describe('cancelling notifications', () => {
     expect(cancelAllNotifications).not.toHaveBeenCalled();
   });
 
-  test('signing out cancels them', () => {
+  test('signing out cancels them', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
-    signOut()(jest.fn(), () => ({ syncBackend: Map() }));
+    await signOut()(jest.fn(), () => ({ syncBackend: Map() }));
     expect(cancelAllNotifications).toHaveBeenCalledTimes(1);
   });
 });

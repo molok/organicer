@@ -35,6 +35,17 @@ export const setLastViewedFile = (lastViewedPath) => ({
   lastViewedPath,
 });
 
+export const setSearchAllOrgFiles = (searchAllOrgFiles, searchRootPath = '/') => ({
+  type: 'SET_SEARCH_ALL_ORG_FILES',
+  searchAllOrgFiles,
+  searchRootPath,
+});
+
+export const setGitLabRequestsPerMinute = (gitLabRequestsPerMinute) => ({
+  type: 'SET_GITLAB_REQUESTS_PER_MINUTE',
+  gitLabRequestsPerMinute,
+});
+
 export const restoreStaticFile = (staticFile, lastViewedFilePath) => {
   return (dispatch) => {
     dispatch(setLastViewedFile(lastViewedFilePath));

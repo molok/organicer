@@ -159,6 +159,9 @@ export default class App extends PureComponent {
 
     if (!!client) {
       client.isSignedIn().then((isSignedIn) => {
+        if (client.isReauthorizationPending && client.isReauthorizationPending()) {
+          return;
+        }
         if (isSignedIn) {
           loadSettingsFromConfigFile(this.store.dispatch, this.store.getState);
           if (!props.fileStoreAvailable) {

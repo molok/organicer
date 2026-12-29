@@ -8,9 +8,17 @@ All user visible changes to organice will be documented in this file.
 When there are updates to the changelog, you will be notified and see a 'gift' icon appear on the top right corner.
 
 * [2026-12-29 Tue]
+** Added
+*** Search all remote Org files
+    - Search can index remote =.org= files, including unopened files, from the backend root or a selected folder. The global-search panel is collapsed below the search field; folder autocomplete suggests existing directories at each path level and accepts paths with or without a trailing slash. The checkbox is off for each query and must be explicitly enabled; changing the query or closing Search turns it off. Scans show progress, reuse unchanged cached files when possible, and retry rate-limited requests. GitLab API pacing is configurable in Settings up to 2,000 requests per minute.
 ** Changed
 *** Avoid downloading unchanged Org files
     - When a sync backend provides a stable revision, organice checks it before downloading a cached Org file and reuses the local copy if it has not changed.
+** Fixed
+*** GitLab API errors no longer trigger a false sign-out
+    - A GitLab 400 response is treated as a failed request, not as expired authentication. When a refresh token is rejected, organice preserves the OAuth state while reauthorization starts instead of clearing it during the redirect. Actual 401 responses and expired Dropbox tokens still trigger sign-out.
+*** File browser handles identical-content GitLab files
+    - GitLab can return the same blob ID for files at different paths. The file browser now uses each path as the row key, avoiding duplicate-key warnings.
 
 * [2026-12-28 Mon]
 ** Added

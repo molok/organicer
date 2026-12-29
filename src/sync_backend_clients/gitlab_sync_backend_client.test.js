@@ -181,9 +181,11 @@ describe('GitLab image attachments', () => {
   beforeEach(() => {
     globalThis.fetch = jest.fn();
     persistField('gitLabProject', 'test-project');
+    persistField('gitLabRequestsPerMinute', 100);
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     delete globalThis.fetch;
     localStorage.clear();
     jest.restoreAllMocks();
@@ -301,11 +303,52 @@ describe('GitLab image attachments', () => {
       remoteValidator: 'commit-id-123',
     });
   });
+
+  test('paces all GitLab API requests at the configured rate', async () => {
+    jest.useFakeTimers({ now: 0 });
+    persistField('gitLabRequestsPerMinute', 60);
+    const requestTimes = [];
+    const responses = [response(200, { default_branch: 'main' }), response(200, []), response(200)];
+    globalThis.fetch.mockImplementation(() => {
+      requestTimes.push(Date.now());
+      return Promise.resolve(responses.shift());
+    });
+
+    const client = createGitLabSyncBackendClient({
+      decorateFetchHTTPClient: (fetch) => fetch,
+      isAuthorized: () => true,
+      getAccessToken: () => Promise.resolve(),
+    });
+
+    const listingPromise = client.getDirectoryListing('/');
+    await jest.advanceTimersByTimeAsync(1000);
+    await listingPromise;
+    const metadataPromise = client.getFileMetadata('/notes/a.org');
+    await jest.advanceTimersByTimeAsync(1000);
+    await metadataPromise;
+
+    expect(requestTimes).toEqual([0, 1000, 2000]);
+  });
 });
 
 describe('createGitlabOAuth', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => jest.restoreAllMocks());
+
+  test('keeps reauthorization pending and starts it only once after invalid_grant', async () => {
+    const oauth = createGitlabOAuth();
+    const startAuthorization = jest
+      .spyOn(oauth, 'fetchAuthorizationCode')
+      .mockResolvedValue(undefined);
+    const onInvalidGrant = oauth.config.onInvalidGrant;
+
+    expect(oauth.isReauthorizationPending()).toBe(false);
+    await onInvalidGrant(() => oauth.fetchAuthorizationCode());
+    await onInvalidGrant(() => oauth.fetchAuthorizationCode());
+
+    expect(oauth.isReauthorizationPending()).toBe(true);
+    expect(startAuthorization).toHaveBeenCalledTimes(1);
+  });
 
   test('uses the library unchanged, redirecting to the web origin, in the browser', () => {
     const oauth = createGitlabOAuth();

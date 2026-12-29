@@ -180,6 +180,12 @@ export const persistableFields = [
   },
   {
     category: 'base',
+    name: 'gitLabRequestsPerMinute',
+    type: 'number',
+    default: 90,
+  },
+  {
+    category: 'base',
     name: 'closeSubheadersRecursively',
     type: 'boolean',
   },
@@ -355,6 +361,16 @@ const getInitialStateWithDefaultValues = () => {
         search: Map({
           searchFilter: '',
           searchFilterExpr: [],
+          globalIndex: Map({
+            status: 'idle',
+            rootPath: '/',
+            completed: 0,
+            total: 0,
+            issueCount: 0,
+            issues: List(),
+            unsyncedCount: 0,
+            rateLimitedRequests: 0,
+          }),
         }),
         bookmarks: Map({
           search: List(),
@@ -364,7 +380,12 @@ const getInitialStateWithDefaultValues = () => {
       }),
       future: [],
     },
-    base: Map({ isLoading: Set(), finderTab: 'Search' }),
+    base: Map({
+      isLoading: Set(),
+      finderTab: 'Search',
+      searchAllOrgFiles: false,
+      searchAllOrgFilesRoot: '/',
+    }),
     capture: Map(),
   };
 

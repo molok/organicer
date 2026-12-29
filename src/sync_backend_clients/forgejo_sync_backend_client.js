@@ -183,6 +183,7 @@ export default () => {
         `Unexpected response from contents API. Status code: ${response.status}`
       );
       error.status = response.status;
+      error.retryAfter = response.headers && response.headers.get('retry-after');
       throw error;
     }
     const data = await response.json();
@@ -205,6 +206,7 @@ export default () => {
         `Unexpected response from commit metadata API. Status code: ${response.status}`
       );
       error.status = response.status;
+      error.retryAfter = response.headers && response.headers.get('retry-after');
       throw error;
     }
     const commits = await response.json();

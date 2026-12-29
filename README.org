@@ -599,6 +599,25 @@ header on the right).
 
 [[https://raw.githubusercontent.com/200ok-ch/organice/master/images/screenshot-settings.png]]
 
+** GitLab API request limit
+:PROPERTIES:
+:CUSTOM_ID: gitlab-api-request-limit
+:END:
+
+When GitLab is connected, Settings exposes =GitLab API requests per
+minute=. It paces all GitLab API requests made by organice, not only
+global-search requests. The default is 90 requests per minute and the
+allowed range is 1-2,000. The Search modal shows the active value and
+links directly to this setting. GitLab.com has plan-specific burst and
+sustained limits. The documented per-user burst limits are 100 per
+minute on Free (300 for web traffic), 1,250 on Premium, and 2,000 on
+Ultimate. Sustained hourly limits are 5,000, 15,000, and 25,000
+respectively. The Premium and Ultimate limits are not yet in effect as
+of December 29, 2026. Setting a higher rate does not raise your plan's
+quota, and GitLab can still return 429 when its hourly quota is reached.
+See
+[[https://docs.gitlab.com/user/gitlab_com/rate_limits/][GitLab.com rate limits]].
+
 * Development
   :PROPERTIES:
   :CUSTOM_ID: development
@@ -724,6 +743,30 @@ E2E tests are located in the ~e2e/~ directory. See ~e2e/README.org~ for detailed
 :PROPERTIES:
 :CUSTOM_ID: search_grammar
 :END:
+
+The Search modal can optionally search remote =.org= files, including
+files you have not opened. The collapsed global-search panel appears
+below =Search or filter...=. Expand it after entering a query; the
+=Search all .org files under this folder= checkbox starts unchecked for
+every search. Optionally set a folder path relative to the backend root
+(for example =personal/notes=), and use the folder suggestions to complete each
+path level. Suggestions use debounced directory listings cached for the
+current Search session; file scanning starts only after you check the
+box. Leave the path blank to scan from the backend root. Changing the
+query or closing Search turns the option off again, so each new query
+needs an explicit opt-in.
+The first scan downloads files that are not already cached and shows its
+progress; later scans reuse cached contents when a backend revision is
+unchanged. If the backend rate-limits requests, organice waits and
+retries automatically; the search status indicates when this is
+happening. Cancel a scan at any time. If one file cannot be checked,
+organice continues with the others and reports it.
+
+GitLab.com may omit =Retry-After= from its CORS-exposed headers. When
+the browser cannot read it, organice waits one minute before retrying.
+When GitLab is connected, Settings lets you configure its maximum API
+request rate (90 per minute by default, up to 2,000). The Search panel
+shows the active limit and links to that setting.
 
 For searching the Org file, there's a [[https://github.com/200ok-ch/organice/blob/master/src/lib/headline_filter_parser.grammar.pegjs][grammar]] for the search
 clause. It's written in [[https://pegjs.org/][pegjs]]. Generating the parser code happens

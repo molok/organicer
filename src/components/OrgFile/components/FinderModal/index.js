@@ -10,7 +10,7 @@ import SearchModal from '../SearchModal';
 
 import * as baseActions from '../../../../actions/base';
 import * as orgActions from '../../../../actions/org';
-import { determineIncludedFiles } from '../../../../reducers/org';
+import { filesForSearch } from '../../../../reducers/org';
 
 function FinderModal(props) {
   const { finderTab, onClose, headers, activeClocks } = props;
@@ -56,7 +56,13 @@ const mapStateToProps = (state) => {
   const path = state.org.present.get('path');
   const files = state.org.present.get('files');
   const fileSettings = state.org.present.get('fileSettings');
-  const searchFiles = determineIncludedFiles(files, fileSettings, path, 'includeInSearch', false);
+  const searchFiles = filesForSearch(
+    files,
+    fileSettings,
+    path,
+    state.base.get('searchAllOrgFiles', false),
+    state.base.get('searchAllOrgFilesRoot', '/')
+  );
   const activeClocks = Object.values(
     searchFiles.map((f) => (f.get('headers').size ? f.get('activeClocks') : 0)).toJS()
   ).reduce((acc, val) => (typeof val === 'number' ? acc + val : acc), 0);

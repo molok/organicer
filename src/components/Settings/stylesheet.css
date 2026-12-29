@@ -109,6 +109,10 @@
   margin-right: 10px;
 }
 
+.gitlab-request-rate-input {
+  width: 80px;
+}
+
 .setting-label__description--warning {
   color: var(--red);
 }

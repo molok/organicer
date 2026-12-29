@@ -4,6 +4,8 @@ import {
   restoreBaseSettings,
   setEnableHeaderDragReordering,
   setEnableHeaderSwipeActions,
+  setGitLabRequestsPerMinute,
+  setSearchAllOrgFiles,
   setShouldLiveSync,
   setShouldTapTodoToAdvance,
   setTheme,
@@ -67,6 +69,26 @@ describe('Settings persister', () => {
     store.dispatch(setShouldTapTodoToAdvance(false));
     subscribeToChanges(store)();
     expect(readInitialState().base.get('shouldTapTodoToAdvance')).toBe(false);
+  });
+
+  test('global Org search is off by default and does not remember an opt-in', () => {
+    expect(readInitialState().base.get('searchAllOrgFiles')).toBe(false);
+    store.dispatch(restoreBaseSettings({ shouldStoreSettingsInSyncBackend: false }));
+    store.dispatch(setSearchAllOrgFiles(true, '/personal'));
+    subscribeToChanges(store)();
+
+    expect(readInitialState().base.get('searchAllOrgFiles')).toBe(false);
+    expect(readInitialState().base.get('searchAllOrgFilesRoot')).toBe('/');
+    expect(localStorage.getItem('searchAllOrgFiles')).toBeNull();
+  });
+
+  test('GitLab API request limit defaults to 90 and persists the configured value', () => {
+    expect(readInitialState().base.get('gitLabRequestsPerMinute')).toBe(90);
+    store.dispatch(restoreBaseSettings({ shouldStoreSettingsInSyncBackend: false }));
+    store.dispatch(setGitLabRequestsPerMinute(75));
+    subscribeToChanges(store)();
+
+    expect(readInitialState().base.get('gitLabRequestsPerMinute')).toBe(75);
   });
 
   describe('interface and gesture preferences', () => {
